@@ -17,6 +17,7 @@ import { PrintSlips } from './PrintSlips'
 import { VerseDesigner } from './VerseDesigner'
 import { SongEdit, SongPicker, SongPlayer, type KnownSong } from './SongPicker'
 import { LyricsBadge, LyricsRow } from './LyricsPreview'
+import { resetSongClock, setSongClock } from './song-clock'
 import { SyncModule } from './SyncModule'
 import { StatsModule } from './StatsModule'
 import { VerseCard } from './VerseCard'
@@ -618,6 +619,50 @@ function SongIssue({ info, mode, onRetry }: { info: SongInfo | null; mode: Songs
 function YouTubePreview({ id }: { id: string }) {
   // plejer se učitava — pulsira dok ne stigne
   const [loaded, setLoaded] = useState(false)
+  const frame = useRef<HTMLIFrameElement>(null)
+
+  // vrijeme videa tekstu pjesme ispod (song-clock) — YouTube ga javlja porukama (enablejsapi), bez njegove skripte
+  useEffect(() => {
+    if (!loaded) return
+    const win = frame.current?.contentWindow
+    if (!win) return
+    const send = (m: object) => win.postMessage(JSON.stringify(m), 'https://www.youtube.com')
+    let heard = false
+    let tries = 0
+    const hello = window.setInterval(() => {
+      if (heard || ++tries > 40) return clearInterval(hello)
+      send({ event: 'listening', id: 1, channel: 'widget' })
+    }, 250)
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== win || typeof e.data !== 'string') return
+      let m: { event?: string; info?: { currentTime?: number; duration?: number; playerState?: number } | null }
+      try {
+        m = JSON.parse(e.data)
+      } catch {
+        return
+      }
+      if (!m.info) return
+      heard = true
+      const { currentTime: t, duration: d, playerState: s } = m.info
+      setSongClock({
+        ...(typeof t === 'number' ? { t } : {}),
+        ...(typeof d === 'number' && d > 0 ? { d } : {}),
+        // 1 svira, 3 učitava (vrijeme stoji)
+        ...(typeof s === 'number' ? { playing: s === 1 } : {}),
+        seek: (at) => {
+          send({ event: 'command', func: 'seekTo', args: [at, true] })
+          send({ event: 'command', func: 'playVideo', args: [] })
+        },
+      })
+    }
+    window.addEventListener('message', onMessage)
+    return () => {
+      clearInterval(hello)
+      window.removeEventListener('message', onMessage)
+      resetSongClock()
+    }
+  }, [loaded])
+
   return (
     <div className="col-span-2 -mt-1 overflow-hidden rounded-xl border border-white/[0.08] bg-black/40" data-yt-preview>
       <div className="relative aspect-video w-full">
@@ -629,7 +674,8 @@ function YouTubePreview({ id }: { id: string }) {
         )}
         {/* YouTube traži referrer za ugrađen plejer */}
         <iframe
-          src={`https://www.youtube.com/embed/${id}?rel=0&modestbranding=1`}
+          ref={frame}
+          src={`https://www.youtube.com/embed/${id}?rel=0&modestbranding=1&enablejsapi=1`}
           title="YouTube video pjesme"
           referrerPolicy="strict-origin-when-cross-origin"
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"

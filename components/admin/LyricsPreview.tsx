@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { BRAND } from '@/lib/brand'
 import { OWN_AUDIO } from '@/lib/flags'
+import { seekSong, songTime, useSongState } from './song-clock'
 
 /** stanje teksta pjesme iz /api/admin/audio (lib/lyrics-store.ts) */
 type LyricsState = 'synced' | 'plain' | 'missing' | 'loading'
@@ -65,6 +66,7 @@ export function LyricsRow({
   const l = info?.lyrics
   const stored = l === 'synced' || l === 'plain'
   const [lines, setLines] = useState<string[] | null>(null)
+  const [times, setTimes] = useState<number[] | null>(null)
   const [open, setOpen] = useState(false)
   const [offset, setOffset] = useState(0)
   const [saving, setSaving] = useState(false)
@@ -75,9 +77,10 @@ export function LyricsRow({
     // svježe sa servera — tekst se upravo mogao spremiti
     fetch(`/api/lyrics/${encodeURIComponent(song)}`, { cache: 'no-cache' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((b: { lines?: string[]; synced?: { l: string }[]; offset?: number } | null) => {
+      .then((b: { lines?: string[]; synced?: { t: number; l: string }[]; offset?: number } | null) => {
         if (!on) return
         setLines(b ? (b.synced?.length ? b.synced.map((s) => s.l) : (b.lines ?? [])) : [])
+        setTimes(b?.synced?.length ? b.synced.map((s) => s.t) : null)
         setOffset(b?.offset ?? 0)
       })
       .catch(() => on && setLines([]))
@@ -86,8 +89,42 @@ export function LyricsRow({
     }
   }, [song, stored])
 
+  // pjesma u formi svira — tekst je prati: trenutni red istaknut i na sredini, kao u aplikaciji
+  const playback = useSongState()
+  const follow = Boolean(times && playback)
+  const [now, setNow] = useState(-1)
+  const active = follow ? now : -1
+  const scroller = useRef<HTMLDivElement>(null)
+  // pjesma krenula — tekst se otvori sam
+  const [was, setWas] = useState(playback)
+  if (playback !== was) {
+    setWas(playback)
+    if (playback === 'playing' && times) setOpen(true)
+  }
+  useEffect(() => {
+    if (!follow || !times) return
+    let raf = 0
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      // malo unaprijed (glas krene prije zapisanog vremena), plus pomak teksta
+      const t = songTime() + 0.35 + offset
+      let i = -1
+      while (i + 1 < times.length && times[i + 1] <= t) i++
+      setNow(i)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [follow, times, offset])
+  useEffect(() => {
+    const el = scroller.current
+    const row = el?.querySelector<HTMLElement>(`[data-row="${active}"]`)
+    if (!el || !row || !open) return
+    el.scrollTo({ top: row.offsetTop + row.offsetHeight / 2 - el.clientHeight * 0.4, behavior: 'smooth' })
+  }, [active, open])
+
   if (stored) {
-    const text = (lines ?? []).filter((x, i, all) => x || (i > 0 && all[i - 1]))
+    const all = lines ?? []
+    const count = all.filter(Boolean).length
     return (
       <div className="col-span-2 -mt-1 overflow-hidden rounded-xl border border-white/[0.08] bg-black/30" data-lyrics-preview>
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px]">
@@ -103,7 +140,7 @@ export function LyricsRow({
           >
             {l === 'synced' ? 'prati pjesmu' : 'bez vremena'}
           </span>
-          <span className="ml-auto tabular text-white/35">{lines ? `${text.filter(Boolean).length} redova` : '…'}</span>
+          <span className="ml-auto tabular text-white/35">{lines ? `${count} redova` : '…'}</span>
           <motion.svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="text-white/40" animate={{ rotate: open ? 180 : 0 }} aria-hidden>
             <path d="m6 9 6 6 6-6" />
           </motion.svg>
@@ -115,8 +152,33 @@ export function LyricsRow({
           animate={{ height: open ? 'auto' : 58 }}
           transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
         >
-          <div className={`pb-3 text-center text-[14px] leading-[1.45] text-white/80 ${open ? 'max-h-72 overflow-y-auto overscroll-contain' : ''}`} style={{ fontFamily: 'var(--font-serif), serif' }}>
-            {text.map((x, i) => (x ? <p key={i}>{x}</p> : <div key={i} className="h-2.5" aria-hidden />))}
+          <div
+            ref={scroller}
+            className={`relative pb-3 text-center text-[14px] leading-[1.45] text-white/80 ${open ? 'max-h-72 overflow-y-auto overscroll-contain' : ''}`}
+            style={{ fontFamily: 'var(--font-serif), serif' }}
+          >
+            {all.map((x, i) =>
+              x ? (
+                <p
+                  key={i}
+                  data-row={i}
+                  onClick={follow && times ? () => seekSong(times[i]) : undefined}
+                  className={`origin-center transition-[color,opacity,transform] duration-500 ${follow ? 'cursor-pointer' : ''}`}
+                  style={
+                    follow
+                      ? i === active
+                        ? { color: BRAND.gold, transform: 'scale(1.05)' }
+                        : { opacity: i < active ? 0.3 : 0.45 }
+                      : undefined
+                  }
+                >
+                  {x}
+                </p>
+              ) : (
+                // prazan red = nova strofa (dva prazna kao jedan)
+                i > 0 && all[i - 1] && <div key={i} data-row={i} className="h-2.5" aria-hidden />
+              ),
+            )}
           </div>
           <AnimatePresence>
             {!open && (
