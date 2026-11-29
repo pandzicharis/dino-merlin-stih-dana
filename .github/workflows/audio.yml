@@ -31,7 +31,8 @@ permissions:
 jobs:
   github:
     runs-on: macos-latest
-    timeout-minutes: 15
+    # preslušavanje pjesme (Whisper) traje minut-dva po pjesmi
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +49,22 @@ jobs:
 
       - name: yt-dlp
         run: python -m pip install --quiet --upgrade "yt-dlp[default]"
+
+      # Preslušavanje pjesme (lib/yt-align.ts, scripts/align-lyrics.py): kad tekst
+      # nema vremena ni na LRCLIB-u ni na titlu, Whisper zapiše pjesmu i naš tekst
+      # se poravna sa zapisom (stable-ts, scripts/align-lyrics.py). Modeli ostaju u kešu.
+      - name: Whisper modeli (keš)
+        if: github.event.action == 'lyrics-sync' || github.event.action == 'sync' || (vars.FF_OWN_AUDIO == '1' && (github.event.action == 'audio' || github.event_name == 'workflow_dispatch'))
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/whisper
+            ~/.cache/torch/hub
+          key: whisper-small-v2
+
+      - name: Whisper
+        if: github.event.action == 'lyrics-sync' || github.event.action == 'sync' || (vars.FF_OWN_AUDIO == '1' && (github.event.action == 'audio' || github.event_name == 'workflow_dispatch'))
+        run: python -m pip install --quiet stable-ts
 
       # YouTube GitHubove servere bez prijave odbije ("Sign in to confirm you're
       # not a bot") — zato kolačići YouTube naloga, iz tajne YT_COOKIES (DEPLOY.md)

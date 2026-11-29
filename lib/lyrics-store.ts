@@ -19,6 +19,7 @@ import path from 'node:path'
 import { altTitles, lyricsOf } from './dino-site'
 import { lrcOf, type SyncedLine } from './lrclib'
 import { captionsOf } from './yt-captions'
+import { alignedOf } from './yt-align'
 
 /**
  * `offset`: pomak teksta u sekundama (+ = redovi svijetle ranije) — admin ga podesi kad LRC kasni ili žuri.
@@ -29,9 +30,10 @@ export type StoredLyrics = { title: string; lines: string[]; url?: string; synce
 /**
  * Šta se zna o pjesmi osim naziva: `youtube` link (titlovi njenog videa) i
  * `verse` stih iz kataloga — po njemu se pjesma nađe kad je po nazivu nema, a
- * zapis pod drugim nazivom se prepozna po redovima.
+ * zapis pod drugim nazivom se prepozna po redovima. `listen`: kad vremena nema
+ * nigdje, presluša se pjesma (lib/yt-align.ts) — traje minut-dva, samo u pozadini.
  */
-export type LyricsHint = { youtube?: string; verse?: string }
+export type LyricsHint = { youtube?: string; verse?: string; listen?: boolean }
 
 const FILE = path.join(process.cwd(), 'data', 'lyrics.json')
 
@@ -46,16 +48,18 @@ export async function readLyrics(): Promise<Record<string, StoredLyrics>> {
 /**
  * Korak traženja teksta — admin ga pokazuje dok traje (app/api/admin/lyrics/find):
  * `site` tekst na dinomerlin.com po nazivu, `verse` pa po stihu, `lrclib`
- * vremena redova, `captions` titlovi na videu. `skip`: korak se ovdje ne
- * radi (titlovi na Vercelu — tamo nema yt-dlp-a, provjeri ih GitHub).
+ * vremena redova, `captions` titlovi na videu, `listen` preslušavanje pjesme.
+ * `skip`: korak se ovdje ne radi (titlovi na Vercelu — tamo nema yt-dlp-a,
+ * provjeri ih GitHub; preslušavanje uvijek poslije čuvanja).
  */
-export type LyricsStep = { key: 'site' | 'verse' | 'lrclib' | 'captions'; state: 'run' | 'ok' | 'none' | 'skip' | 'fail' }
+export type LyricsStep = { key: 'site' | 'verse' | 'lrclib' | 'captions' | 'listen'; state: 'run' | 'ok' | 'none' | 'skip' | 'fail' }
 
 /**
  * Tekst iz svih izvora, redom — kad jedan nema, ide se na sljedeći:
  *   tekst     dinomerlin.com po nazivu, pa po stihu; inače LRCLIB
  *   vremena   LRCLIB po nazivu, pa po drugim nazivima sa sajta i po redovima
- *             pjesme; pa titlovi na videu pjesme (gdje ima yt-dlp-a)
+ *             pjesme; pa titlovi na videu pjesme (gdje ima yt-dlp-a); pa
+ *             preslušavanje pjesme (`hint.listen`) — tekst se uskladi sa zvukom
  * `duration`: trajanje snimka koji se pušta (lib/yt-duration.ts); `fresh`: LRCLIB iznova;
  * `step`: javlja svaki korak dok traje.
  * null (pokuša se opet) kad LRCLIB ne odgovori, a vremena nema ni na titlu;
@@ -91,6 +95,15 @@ export async function fetchLyrics(
       step({ key: 'captions', state: 'run' })
       synced = await captionsOf(hint.youtube, check, duration)
       step({ key: 'captions', state: synced ? 'ok' : 'none' })
+    }
+  }
+  // zadnje: pjesma se presluša i naš tekst uskladi sa zvukom (samo tekst sa sajta — tačne riječi)
+  if (!synced && hint.youtube && page?.lines.length) {
+    if (!hint.listen) step({ key: 'listen', state: 'skip' })
+    else {
+      step({ key: 'listen', state: 'run' })
+      synced = await alignedOf(hint.youtube, page.lines, duration)
+      step({ key: 'listen', state: synced ? 'ok' : 'none' })
     }
   }
   if (!lrc && !synced) return null
@@ -159,7 +172,7 @@ export function keepLyrics(file: string, l: StoredLyrics): Promise<void> {
 export async function storeLyrics(file: string, song: string, duration: number, fresh = false, hint: LyricsHint = {}): Promise<boolean> {
   pending.add(file)
   try {
-    const l = await fetchLyrics(song, duration, fresh, hint)
+    const l = await fetchLyrics(song, duration, fresh, { listen: true, ...hint })
     if (!l) return false
     await keepLyrics(file, l)
     return true

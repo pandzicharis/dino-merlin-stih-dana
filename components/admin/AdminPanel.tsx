@@ -385,8 +385,9 @@ export function AdminPanel() {
                   const info = songs.of(draft.song)
                   if (OWN_AUDIO) {
                     if (info?.state !== 'ready') songs.fetch(draft.song, draft.youtube)
-                    // tekst nađen u formi (produkcija ga ne može spremiti sama) ili ga još nema — spremi GitHub
-                  } else if (found || !info?.lyrics || info.lyrics === 'missing') songs.fetchLyrics(draft.song)
+                    // tekst nađen u formi (produkcija ga ne može spremiti sama), nema ga ili ne prati
+                    // pjesmu — spremi (GitHub), a bez vremena se pjesma presluša
+                  } else if (found || (info?.lyrics !== 'synced' && info?.lyrics !== 'loading')) songs.fetchLyrics(draft.song)
                 }}
               />
             )}
@@ -655,7 +656,7 @@ function YouTubePreview({ id }: { id: string }) {
 
 /* ── tekst pjesme se traži sam (forma stiha) ─────────────────── */
 
-type FindStep = { key: 'video' | 'site' | 'verse' | 'lrclib' | 'captions'; state: 'run' | 'ok' | 'none' | 'skip' | 'fail' }
+type FindStep = { key: 'video' | 'site' | 'verse' | 'lrclib' | 'captions' | 'listen'; state: 'run' | 'ok' | 'none' | 'skip' | 'fail' }
 type FindResult = { title: string; lines: number; synced: number }
 type Find = { key: string; status: 'idle' | 'run' | 'done' | 'fail'; steps: FindStep[]; result: FindResult | null; stored: boolean }
 
@@ -738,6 +739,7 @@ const FIND_LABEL: Record<FindStep['key'], string> = {
   verse: 'Pjesma po stihu',
   lrclib: 'Vremena na LRCLIB-u',
   captions: 'Titlovi na YouTubeu',
+  listen: 'Preslušavanje pjesme',
 }
 const FIND_NOTE: Record<FindStep['state'], string> = { run: '', ok: 'nađeno', none: 'nema', skip: 'GitHub, poslije čuvanja', fail: 'ne odgovara' }
 
@@ -789,7 +791,7 @@ function LyricsFind({ find, onRetry }: { find: Find; onRetry: () => void }) {
                 )}
               </span>
               <span className="min-w-0 flex-1 truncate">{FIND_LABEL[s.key]}</span>
-              <span className="shrink-0 text-white/35">{FIND_NOTE[s.state]}</span>
+              <span className="shrink-0 text-white/35">{s.key === 'listen' && s.state === 'skip' ? 'poslije čuvanja' : FIND_NOTE[s.state]}</span>
             </li>
           ))}
         </ul>
@@ -1792,6 +1794,9 @@ function Editor({
     return () => {
       on = false
       clearTimeout(t)
+      // prekinuto traženje (link se popunio sam, pjesma promijenjena) ne smije
+      // ostati "traži" — inače dugme za čuvanje ostane ugašeno
+      setLinkLook((s) => (s === 'look' ? 'idle' : s))
     }
   }, [d.song, d.youtube])
   // "nađen" kratko ostane uz polje
