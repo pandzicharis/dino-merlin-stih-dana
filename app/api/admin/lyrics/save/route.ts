@@ -50,19 +50,19 @@ export async function POST(req: Request) {
           return done(l)
         }
 
-        // produkcija: vremena već ima (ili nema videa) — pravo u repo
-        if (l && (l.synced || !youtube)) {
+        // produkcija: svoja vremena (titl, preslušavanje) pravi GitHub — uz izmjereno trajanje, ako mu YouTube ne da stranicu
+        if (youtube && GITHUB_TOKEN) {
+          const at = Date.now()
+          const fail = await dispatchAudio('sync', { songs: song, song, youtube, ...(duration ? { duration: String(Math.round(duration * 10) / 10) } : {}) })
+          if (!fail) return done(l, { github: at })
+          send({ type: 'step', key: 'store', state: 'fail', error: fail })
+        }
+        // bez GitHuba (ili videa): šta je nađeno, pravo u repo
+        if (l) {
           send({ type: 'step', key: 'store', state: 'run' })
           const fail = await commitLyrics(file, l, song)
           send({ type: 'step', key: 'store', state: fail ? 'fail' : 'ok', ...(fail ? { error: fail } : {}) })
           return done(l, { published: !fail })
-        }
-        // titl i preslušavanje — GitHub (i kad sajt ili LRCLIB nisu odgovorili: tamo opet)
-        if (youtube && GITHUB_TOKEN) {
-          const at = Date.now()
-          const fail = await dispatchAudio('sync', { songs: song, song, youtube })
-          if (!fail) return done(l, { github: at })
-          send({ type: 'step', key: 'store', state: 'fail', error: fail })
         }
         done(l)
       } catch (e) {

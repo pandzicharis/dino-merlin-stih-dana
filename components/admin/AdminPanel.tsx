@@ -21,7 +21,7 @@ import { resetSongClock, setSongClock } from './song-clock'
 import { SyncModule } from './SyncModule'
 import { StatsModule } from './StatsModule'
 import { CalendarModule } from './CalendarModule'
-import { SaveSteps, saveTitle, useSaveFlow } from './SaveFlow'
+import { SaveDock, SaveSteps, saveTitle, useSaveFlow } from './SaveFlow'
 import { VerseCard } from './VerseCard'
 import { audioFile } from '@/lib/audio-name'
 // vlastite pjesme (preuzimanje, ♪, "bez pjesme") samo uz prekidač — inače pjesme idu preko YouTubea, a admin sređuje tekst
@@ -428,7 +428,6 @@ export function AdminPanel() {
                 fetchSong={songs.fetch}
                 fetchLyrics={songs.fetchLyrics}
                 songsMode={songs.mode}
-                reloadSongs={songs.reload}
                 onSongSaved={(snap, note) => {
                   setData(snap)
                   songs.reload()
@@ -437,7 +436,7 @@ export function AdminPanel() {
                 busy={busy}
                 onClose={() => setEditor(null)}
                 onArchive={editor.verse?.active && data.writable ? () => setArchiving(editor.verse!) : undefined}
-                onSave={(draft, found) => {
+                onSave={(draft) => {
                   if (data.verses.some((v) => v.id !== editor.verse?.id && sameVerse(v, draft)))
                     return flash('Ovaj stih već postoji', true)
                   const was = editor.verse
@@ -445,7 +444,6 @@ export function AdminPanel() {
                   // tekst je već spremljen i prati baš ovaj video — ne traži se iznova
                   const ready =
                     info?.lyrics === 'synced' &&
-                    !found &&
                     data.verses.some((v) => audioSlug(v.song) === audioSlug(draft.song) && youtubeId(v.youtube) === youtubeId(draft.youtube))
                   saving.start({
                     song: draft.song,
@@ -460,6 +458,7 @@ export function AdminPanel() {
                         ? send({ op: 'update', id: was.id, verse: draft }, 'Stih je sačuvan')
                         : send({ op: 'add', verse: draft }, 'Stih je dodan · ulazi u izvlačenje od sutra'),
                     onSaved: () => {
+                      writeDraft(was?.id, null)
                       setEditor(null)
                       if (!was) setLibKey((k) => k + 1)
                       songs.reload()
@@ -498,10 +497,11 @@ export function AdminPanel() {
               </Confirm>
             )}
             {saving.job && saving.shown && (
-              <Sheet key="save" eyebrow={saving.job.song} title={saveTitle(saving.job)} icon={SAVE_ICON} onClose={saving.hide}>
-                <SaveSteps job={saving.job} onClose={saving.hide} />
+              <Sheet key="save" eyebrow={saving.job.song} title={saveTitle(saving.job)} icon={SAVE_ICON} onClose={saving.close}>
+                <SaveSteps job={saving.job} onHide={saving.hide} onClose={saving.close} />
               </Sheet>
             )}
+            {saving.job && !saving.shown && <SaveDock key="save-dock" job={saving.job} onOpen={saving.open} onClose={saving.close} />}
           </AnimatePresence>
         </>
       )}
@@ -782,153 +782,6 @@ function YouTubePreview({ id }: { id: string }) {
           <path d="M7 17 17 7M9 7h8v8" />
         </svg>
       </a>
-    </div>
-  )
-}
-
-/* ── tekst pjesme se traži sam (forma stiha) ─────────────────── */
-
-type FindStep = { key: 'video' | 'site' | 'verse' | 'lrclib' | 'captions' | 'listen'; state: 'run' | 'ok' | 'none' | 'skip' | 'fail' }
-type FindResult = { title: string; lines: number; synced: number }
-type Find = { key: string; status: 'idle' | 'run' | 'done' | 'fail'; steps: FindStep[]; result: FindResult | null; stored: boolean }
-
-/**
- * Tekst pjesme se traži sam, čim je pjesma izabrana i link nađen — koraci
- * stižu redom s /api/admin/lyrics/find i forma ih pokazuje. `on`: treba li
- * tražiti (nova pjesma, ili tekst još nije spremljen). `onStored`: tekst je
- * spremljen (lokalno) — stanje pjesama iznova.
- */
-function useLyricsFind(song: string, youtube: string, verse: string, on: boolean, onStored: () => void) {
-  const [again, setAgain] = useState(0)
-  const key = on || again ? `${audioSlug(song)}|${youtubeId(youtube) ?? ''}|${again}` : ''
-  const [find, setFind] = useState<Find>({ key: '', status: 'idle', steps: [], result: null, stored: false })
-  const latest = useRef({ song, youtube, verse, onStored })
-  useEffect(() => {
-    latest.current = { song, youtube, verse, onStored }
-  })
-  useEffect(() => {
-    if (!key) return
-    const ctrl = new AbortController()
-    // kratko čekanje: dok se naziv kuca, ne traži se za svako slovo
-    const t = window.setTimeout(async () => {
-      const set = (fn: (f: Find) => Find) => !ctrl.signal.aborted && setFind((f) => (f.key === key ? fn(f) : f))
-      setFind({ key, status: 'run', steps: [], result: null, stored: false })
-      try {
-        const { song: s, youtube: y, verse: v } = latest.current
-        const r = await fetch('/api/admin/lyrics/find', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ song: s, youtube: y, verse: v }),
-          signal: ctrl.signal,
-        })
-        if (!r.ok || !r.body) throw new Error(String(r.status))
-        const reader = r.body.getReader()
-        const dec = new TextDecoder()
-        let buf = ''
-        for (;;) {
-          const { value, done } = await reader.read()
-          if (done) break
-          buf += dec.decode(value, { stream: true })
-          for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
-            const line = buf.slice(0, i).trim()
-            buf = buf.slice(i + 1)
-            if (!line) continue
-            const e = JSON.parse(line) as { type: string; key?: FindStep['key']; state?: FindStep['state']; result?: FindResult | null; stored?: boolean }
-            if (e.type === 'step' && e.key && e.state) {
-              const step = { key: e.key, state: e.state }
-              set((f) => ({ ...f, steps: f.steps.some((x) => x.key === step.key) ? f.steps.map((x) => (x.key === step.key ? step : x)) : [...f.steps, step] }))
-            } else if (e.type === 'done') {
-              set((f) => ({ ...f, status: 'done', result: e.result ?? null, stored: Boolean(e.stored) }))
-              if (e.stored) latest.current.onStored()
-            } else if (e.type === 'error') set((f) => ({ ...f, status: 'fail' }))
-          }
-        }
-        set((f) => (f.status === 'run' ? { ...f, status: 'fail' } : f))
-      } catch {
-        set((f) => ({ ...f, status: 'fail' }))
-      }
-    }, 600)
-    return () => {
-      clearTimeout(t)
-      ctrl.abort()
-    }
-  }, [key])
-  // traženje je zakazano (čeka da se kucanje smiri) — računa se kao da traje
-  const now: Find = !key ? { key: '', status: 'idle', steps: [], result: null, stored: false } : find.key === key ? find : { key, status: 'run', steps: [], result: null, stored: false }
-  return { ...now, retry: () => setAgain((n) => n + 1) }
-}
-
-/** 1 red, 2–4 reda, 5+ redova (i 11–14 redova) */
-function rowsWord(n: number) {
-  const d = n % 10
-  const h = n % 100
-  return d === 1 && h !== 11 ? 'red' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'reda' : 'redova'
-}
-
-const FIND_LABEL: Record<FindStep['key'], string> = {
-  video: 'Trajanje videa',
-  site: 'Tekst na dinomerlin.com',
-  verse: 'Pjesma po stihu',
-  lrclib: 'Vremena na LRCLIB-u',
-  captions: 'Titlovi na YouTubeu',
-  listen: 'Preslušavanje pjesme',
-}
-const FIND_NOTE: Record<FindStep['state'], string> = { run: '', ok: 'nađeno', none: 'nema', skip: 'GitHub, poslije čuvanja', fail: 'ne odgovara' }
-
-/** Napredak traženja teksta u formi: šta se upravo radi, svaki korak, pa rezultat. */
-function LyricsFind({ find, onRetry }: { find: Find; onRetry: () => void }) {
-  const run = find.status === 'run'
-  const r = find.result
-  const current = [...find.steps].reverse().find((s) => s.state === 'run')
-  const head = run
-    ? current
-      ? `${FIND_LABEL[current.key]}…`
-      : 'Tražim tekst…'
-    : find.status === 'fail'
-      ? 'Traženje nije uspjelo'
-      : !r
-        ? 'Tekst nije nađen'
-        : r.synced
-          ? `Tekst prati pjesmu · ${r.synced} ${rowsWord(r.synced)}`
-          : `Tekst bez vremena · ${r.lines} ${rowsWord(r.lines)}`
-  const tone = run ? BRAND.gold : find.status === 'done' && r?.synced ? '#9BCB8E' : find.status === 'done' && r ? 'rgba(255,255,255,0.75)' : '#E6A4A4'
-  return (
-    <div className="col-span-2 -mt-1 rounded-xl border border-white/[0.08] bg-black/30 px-3.5 py-3" data-lyrics-find={find.status}>
-      <p className="flex items-center gap-2 text-[12px] font-medium" style={{ color: tone }}>
-        {run ? (
-          <span className="block h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" aria-hidden />
-        ) : (
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            {find.status === 'done' && r ? <path d="m5 12.5 4.5 4.5L19 7.5" /> : <path d="M12 8v5M12 16.5v.5M10.3 3.9 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />}
-          </svg>
-        )}
-        <span className="min-w-0 flex-1 truncate">{head}</span>
-        {!run && (
-          <button type="button" onClick={onRetry} className="shrink-0 text-[11px] font-normal text-white/45 transition-colors hover:text-white" data-lyrics-again>
-            Traži ponovo
-          </button>
-        )}
-      </p>
-      {find.steps.length > 0 && (
-        <ul className="mt-2 space-y-1 pl-5">
-          {find.steps.map((s) => (
-            <li key={s.key} className="flex items-center gap-2 text-[11px] text-white/50" data-find-step={s.key}>
-              <span className="flex w-3 shrink-0 justify-center" style={{ color: s.state === 'ok' ? '#9BCB8E' : s.state === 'fail' ? '#E6A4A4' : s.state === 'run' ? BRAND.gold : 'rgba(255,255,255,0.3)' }}>
-                {s.state === 'run' ? (
-                  <span className="block h-2.5 w-2.5 animate-spin rounded-full border border-current border-t-transparent" aria-hidden />
-                ) : s.state === 'ok' ? (
-                  '✓'
-                ) : (
-                  '–'
-                )}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{FIND_LABEL[s.key]}</span>
-              <span className="shrink-0 text-white/35">{s.key === 'listen' && s.state === 'skip' ? 'poslije čuvanja' : FIND_NOTE[s.state]}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {find.status === 'done' && r && !find.stored && <p className="mt-2 pl-5 text-[10.5px] text-white/35">Tekst se spremi kad sačuvaš stih.</p>}
     </div>
   )
 }
@@ -1773,7 +1626,6 @@ function Editor({
   fetchLyrics,
   songsMode,
   onSongSaved,
-  reloadSongs,
   busy,
   onClose,
   onSave,
@@ -1790,17 +1642,14 @@ function Editor({
   songsMode: Songs['mode']
   /** pjesma preimenovana (lista pjesama → olovka) — nova lista stihova */
   onSongSaved: (snap: Snapshot, note: string | null) => void
-  /** stanje pjesama iznova (tekst je upravo spremljen) */
-  reloadSongs: () => void
   busy: boolean
   onClose: () => void
-  /** `found`: tekst nađen u formi, a još nije spremljen (produkcija — spremi ga GitHub) */
-  onSave: (d: Draft, found: FindResult | null) => void
+  onSave: (d: Draft) => void
   /** arhiviraj stih (samo aktivan, u uređivanju) */
   onArchive?: () => void
 }) {
   // forma s historijom: nazad / naprijed (dugmad u zaglavlju, ⌘Z / ⇧⌘Z)
-  const history = useHistory<Draft>({
+  const [base] = useState<Draft>(() => ({
     text: initial?.text ?? '',
     song: initial?.song ?? '',
     album: initial?.album ?? '',
@@ -1809,9 +1658,15 @@ function Editor({
     mood: initial?.mood ?? 'nostalgija',
     youtube: initial?.youtube ?? '',
     font: initial?.font ?? '',
-  })
+  }))
+  // nesačuvano iz prošlog otvaranja (forma zatvorena bez čuvanja) — nastavlja se gdje je stalo
+  const [restored, setRestored] = useState<Draft | null>(() => readDraft(initial?.id, base))
+  const history = useHistory<Draft>(restored ?? base)
   const d = history.now
   const setD = history.set
+  useEffect(() => {
+    writeDraft(initial?.id, sameDraft(d, base) ? null : d)
+  }, [d, base, initial?.id])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return
@@ -1937,16 +1792,8 @@ function Editor({
     return () => clearTimeout(t)
   }, [linkLook])
   const song = d.song.trim() ? songOf(d.song) : null
-  // tekst pjesme se traži sam (pjesme preko YouTubea), čim su pjesma i link tu:
-  // nova pjesma, ili tekst još nije spremljen (ili ne prati, a pjesma je promijenjena)
-  const songMoved = !initial || audioSlug(initial.song) !== audioSlug(d.song) || youtubeId(initial.youtube) !== youtubeId(d.youtube)
-  const wantLyrics =
-    !OWN_AUDIO &&
-    Boolean(d.song.trim() && youtubeId(d.youtube)) &&
-    linkLook !== 'look' &&
-    (!song?.lyrics || song.lyrics === 'missing' || (songMoved && song.lyrics !== 'synced'))
-  const lyrics = useLyricsFind(d.song, d.youtube, d.text, wantLyrics, reloadSongs)
-  const searching = linkLook === 'look' || lyrics.status === 'run'
+  // tekst pjesme se traži kad se stih sačuva (SaveFlow)
+  const searching = linkLook === 'look'
   // uredi pjesmu iz liste: naziv i ime fajla
   const [editSong, setEditSong] = useState<KnownSong | null>(null)
   const saveSong = async (s: KnownSong, to: string, file: string): Promise<string | null> => {
@@ -2039,9 +1886,25 @@ function Editor({
         onSubmit={(e) => {
           e.preventDefault()
           if (searching) return
-          onSave(d, lyrics.status === 'done' && !lyrics.stored ? lyrics.result : null)
+          onSave(d)
         }}
       >
+        {restored && !sameDraft(d, base) && (
+          <p className="-mb-2 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] md:-mb-1" style={{ borderColor: `${BRAND.gold}40`, background: `${BRAND.gold}0d`, color: BRAND.gold }} data-draft-restored>
+            <span className="min-w-0 flex-1">Nesačuvane izmjene su vraćene</span>
+            <button
+              type="button"
+              onClick={() => {
+                setD(base)
+                setRestored(null)
+              }}
+              className="shrink-0 text-[11.5px] text-white/55 transition-colors hover:text-white"
+              data-draft-discard
+            >
+              Odbaci
+            </button>
+          </p>
+        )}
         {/* stih — veliko polje u slovima stiha, s brojačima ispod */}
         <label className="block">
           <span className={labelCls}>
@@ -2065,8 +1928,7 @@ function Editor({
           </span>
         </label>
 
-        {/* dizajn — fontovi, veličina, naglasak, riječ po riječ ili cijeli stih */}
-        {/* dizajn tek kad ima šta da se dizajnira — bar 6 slova stiha */}
+        {/* gotovi stilovi — tek kad ima šta da se dizajnira, bar 6 slova stiha */}
         <AnimatePresence initial={false}>
           {d.text.replace(/\s+/g, '').length >= 6 && (
             <motion.div key="designer" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
@@ -2213,8 +2075,7 @@ function Editor({
             )
           )}
           {/* tekst pjesme: traži se sam (napredak korak po korak), a spremljen se vidi i podešava ovdje */}
-          {lyrics.status !== 'idle' && <LyricsFind find={lyrics} onRetry={lyrics.retry} />}
-          {d.song.trim() && youtubeId(d.youtube) && (OWN_AUDIO || lyrics.status === 'idle') && (
+          {d.song.trim() && youtubeId(d.youtube) && (
             <LyricsRow
               key={`tekst-${audioSlug(d.song)}`}
               song={d.song}
@@ -2277,7 +2138,7 @@ function Editor({
           style={{ background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})` }}
         >
           {searching && !busy && <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-black border-t-transparent" aria-hidden />}
-          {busy ? 'Čuvam…' : searching ? (linkLook === 'look' ? 'Tražim link…' : 'Tražim tekst…') : initial ? 'Sačuvaj izmjene' : 'Dodaj stih'}
+          {busy ? 'Čuvam…' : searching ? 'Tražim link…' : initial ? 'Sačuvaj izmjene' : 'Dodaj stih'}
         </button>
         {onArchive && (
           <button
@@ -2316,6 +2177,32 @@ function Editor({
  * Stanje s historijom za nazad / naprijed. Izmjene istog polja u kratkom
  * razmaku (kucanje, povlačenje klizača) su jedan korak, ne slovo po slovo.
  */
+/* ── nesačuvana forma (localStorage) — po stihu, i jedna za novi ── */
+
+const draftKey = (id?: string) => `stih-dana:nacrt:${id ?? 'novi'}`
+const DRAFT_KEYS: (keyof Draft)[] = ['text', 'song', 'album', 'description', 'year', 'mood', 'youtube', 'font']
+const sameDraft = (a: Draft, b: Draft) => DRAFT_KEYS.every((k) => a[k] === b[k])
+
+function readDraft(id: string | undefined, base: Draft): Draft | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(draftKey(id)) ?? 'null') as Partial<Draft> | null
+    if (!raw || typeof raw !== 'object') return null
+    const d = { ...base }
+    for (const k of DRAFT_KEYS) if (typeof raw[k] === 'string') (d as Record<keyof Draft, string>)[k] = raw[k] as string
+    if (!(MOOD_KEYS as string[]).includes(d.mood)) d.mood = base.mood
+    return sameDraft(d, base) ? null : d
+  } catch {
+    return null
+  }
+}
+
+function writeDraft(id: string | undefined, d: Draft | null) {
+  try {
+    if (d) localStorage.setItem(draftKey(id), JSON.stringify(d))
+    else localStorage.removeItem(draftKey(id))
+  } catch {}
+}
+
 function useHistory<T>(initial: T) {
   const [h, setH] = useState({ past: [] as T[], now: initial, future: [] as T[], key: '', at: 0 })
   return useMemo(

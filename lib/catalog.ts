@@ -23,7 +23,7 @@
  *   3. `data/verses.ts` — početna lista; samo za čitanje
  */
 
-import { parseFont, stringifyFont } from './fonts'
+import { parseFont, singleLine, stringifyFont } from './fonts'
 import { youtubeId } from './text'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
@@ -279,7 +279,7 @@ export function validateVerse(input: Partial<Verse>): { verse?: Omit<Verse, 'id'
   const youtube = String(input.youtube ?? '').trim()
   // font: provjeren i sređen zapis (lib/fonts.ts); nepoznato se odbaci
   const font = String(input.font ?? '').trim().slice(0, 600)
-  const cleanFont = font ? stringifyFont(parseFont(font)) : undefined
+  const cleanFont = font ? stringifyFont(singleLine(parseFont(font), text)) : undefined
 
   if (!text) return { error: 'Stih je prazan.' }
   if (text.split('\n').length > 4) return { error: 'Najviše 4 reda.' }

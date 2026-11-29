@@ -32,7 +32,7 @@ jobs:
   github:
     runs-on: macos-latest
     # preslušavanje pjesme (Whisper) traje minut-dva po pjesmi
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -126,6 +126,8 @@ jobs:
           # stih sačuvan upravo (modal čuvanja) — pjesma i link i prije nego ih javni katalog ima
           AUDIO_SONG: ${{ github.event.client_payload.song }}
           AUDIO_YOUTUBE: ${{ github.event.client_payload.youtube }}
+          # trajanje izmjereno u adminu — kad YouTube GitHubu ne da stranicu
+          AUDIO_DURATION: ${{ github.event.client_payload.duration }}
         run: npx -y tsx@4.23.13 scripts/audio-sync.ts
 
       # Pjesme idu preko YouTube plejera (lib/youtube.ts) — vlastiti fajlovi

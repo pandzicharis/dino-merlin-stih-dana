@@ -107,11 +107,16 @@ async function main() {
   const audioNote = OWN_AUDIO ? ` · ${left ? `${left} bez zvuka` : 'sve spremne'}` : ''
   console.log(`\n${songs.size} pjesama za ${list.length} stihova${audioNote}${noLink ? ` · ${noLink} bez linka` : ''}\n`)
 
-  // tekstovi: pjesma bez spremljenog teksta — vremena redova po trajanju YouTube videa
-  // (uz vlastite pjesme po fajlu, pa tad samo pjesma sa zvukom); uz LYRICS_RESYNC i oni bez vremena redova
+  // tekstovi: pjesma bez spremljenog teksta — svoja vremena redova po njenom videu
+  // (uz vlastite pjesme po fajlu, pa tad samo pjesma sa zvukom); izabrane pjesme (SYNC_SONGS)
+  // se uvijek ponovo usklade, a uz LYRICS_RESYNC i one bez vremena redova
   const [stored, alias, secs] = await Promise.all([readLyrics(), readAlias(), readDurations()])
   const again = (s: { song: string }) =>
-    !stored[audioFile(s.song, alias)]?.synced && (only.has(audioSlug(s.song)) || (Boolean(resync) && (resync === '*' || audioSlug(resync) === audioSlug(s.song))))
+    only.has(audioSlug(s.song)) || (!stored[audioFile(s.song, alias)]?.synced && Boolean(resync) && (resync === '*' || audioSlug(resync) === audioSlug(s.song)))
+  // trajanje: video (stranica, yt-dlp), pa izmjereno u adminu (AUDIO_DURATION), pa već spremljeno
+  const sentSecs = Number(process.env.AUDIO_DURATION) || 0
+  const durationOf = async (f: string, s: { song: string; youtube?: string }) =>
+    (await lyricsDuration(f, s.youtube, secs)) || (s.song === process.env.AUDIO_SONG ? sentSecs : 0) || stored[f]?.duration || 0
   const can = (s: { song: string; youtube?: string }) => (OWN_AUDIO ? audioFile(s.song, alias) in secs : Boolean(youtubeId(s.youtube)))
   const bare = [...songs.values()].filter((s) => can(s) && (!(audioFile(s.song, alias) in stored) || again(s)))
   let lyricsLeft = bare.length
@@ -127,7 +132,7 @@ async function main() {
       const failed: typeof bare = []
       for (const s of todoLyrics) {
         const f = audioFile(s.song, alias)
-        const ok = await storeLyrics(f, s.song, await lyricsDuration(f, s.youtube, secs), true, { youtube: s.youtube, verse: s.verse }).catch(() => false)
+        const ok = await storeLyrics(f, s.song, await durationOf(f, s), true, { youtube: s.youtube, verse: s.verse }).catch(() => false)
         if (ok) lyricsLeft--
         else failed.push(s)
         const l = ok ? (await readLyrics())[f] : null

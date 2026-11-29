@@ -179,6 +179,11 @@ export function stringifyFont({ main, words, look }: FontMap): string | undefine
   return [token(main), ...parts].join(';')
 }
 
+/** Stih u jednom redu ima jedan stil za cijeli red — bez stilova pojedinih riječi. */
+export function singleLine(map: FontMap, text: string): FontMap {
+  return verseWords(text).length > 1 || !Object.keys(map.words).length ? map : { ...map, words: {} }
+}
+
 /** Stil riječi `i` (redni broj kroz cijeli stih). */
 export function styleOf(map: FontMap, i: number): WordStyle {
   return map.words[i] ?? map.main

@@ -1,29 +1,36 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
 import { BRAND } from '@/lib/brand'
 
 /**
  * Čuvanje stiha korak po korak (admin → Sačuvaj): stih u bazu, pa tekst pjesme
- * i vremena redova (app/api/admin/lyrics/save) — sajt, LRCLIB, titlovi,
- * preslušavanje, spremanje i objava. Na kraju provjera: ima li pjesma sve.
- * Modal se smije zatvoriti — posao ide dalje.
+ * i vremena redova (app/api/admin/lyrics/save), spremanje i objava. Izvori
+ * vremena (LRCLIB, titlovi, preslušavanje, GitHub) su jedan korak — usklađivanje.
+ * Na kraju provjera: ima li pjesma sve. Sakrij spušta modal u traku — posao ide dalje.
  */
 
 type St = 'wait' | 'run' | 'ok' | 'none' | 'skip' | 'fail'
-type Key = 'db' | 'video' | 'text' | 'lrclib' | 'captions' | 'listen' | 'github' | 'store' | 'publish'
+type Key = 'db' | 'video' | 'text' | 'sync' | 'store' | 'publish'
 
-const ORDER: Key[] = ['db', 'video', 'text', 'lrclib', 'captions', 'listen', 'github', 'store', 'publish']
+const ORDER: Key[] = ['db', 'video', 'text', 'sync', 'store', 'publish']
 const LABEL: Record<Key, string> = {
-  db: 'Stih u bazi',
-  video: 'YouTube video',
+  db: 'Stih',
+  video: 'YouTube',
   text: 'Tekst pjesme',
-  lrclib: 'LRCLIB · vremena',
-  captions: 'Titlovi videa',
-  listen: 'Preslušavanje',
-  github: 'Titlovi i preslušavanje',
-  store: 'Spremanje teksta',
-  publish: 'Objava',
+  sync: 'Usklađivanje teksta',
+  store: 'Spremanje',
+  publish: 'Objava u aplikaciji',
+}
+/** kratak opis koraka po stanju — bilješka iz posla ima prednost */
+const DESC: Record<Key, Partial<Record<St, string>>> = {
+  db: { run: 'čuva se…', ok: 'sačuvan u bazi', fail: 'nije sačuvan' },
+  video: { ok: 'link dodan' },
+  text: { wait: 'traži se nakon čuvanja', run: 'traži se…', ok: 'pronađen', none: 'nije pronađen' },
+  sync: { wait: 'redovi prate pjesmu', run: 'redovi se poravnavaju…', ok: 'redovi prate pjesmu', none: 'tekst bez vremena', fail: 'nije uspjelo' },
+  store: { wait: 'nakon teksta', run: 'sprema se…', ok: 'spremljeno', fail: 'nije spremljeno' },
+  publish: { wait: 'nakon spremanja', run: 'u toku…', ok: 'za ~2 min' },
 }
 
 type Out = { lyrics: 'synced' | 'plain' | null; lines: number; github?: number; published?: boolean }
@@ -71,7 +78,7 @@ export function useSaveFlow() {
     const live = () => last.current === id
     const set = (fn: (j: SaveJob) => SaveJob) => setJob((j) => (j && j.id === id ? fn(j) : j))
     const row = (k: Key, st: St, note?: string) =>
-      set((j) => ({ ...j, rows: { ...j.rows, [k]: st }, notes: note === undefined ? j.notes : { ...j.notes, [k]: note } }))
+      set((j) => ({ ...j, rows: { ...j.rows, [k]: st }, notes: { ...j.notes, [k]: note } }))
     const finish = (c: NonNullable<SaveJob['check']>) => {
       set((j) => ({
         ...j,
@@ -94,13 +101,10 @@ export function useSaveFlow() {
       notes: {},
       rows: {
         db: 'run',
-        video: w(go),
+        // link je tu — korak je gotov
+        video: yt ? 'ok' : 'skip',
         text: w(go),
-        lrclib: w(go),
-        // na produkciji ih radi GitHub (jedan red)
-        captions: w(go && !inp.remote),
-        listen: w(go && !inp.remote),
-        github: 'skip',
+        sync: w(go),
         store: w(go),
         publish: w(go && inp.remote),
       },
@@ -116,14 +120,13 @@ export function useSaveFlow() {
     const had = { text: inp.had === 'synced' || inp.had === 'plain', synced: inp.had === 'synced' }
     if (!go) {
       if (inp.ready && !inp.dbOnly) {
-        row('text', 'ok', 'spremljen')
-        row('lrclib', 'ok', 'prati pjesmu')
+        row('text', 'ok', 'već spremljen')
+        row('sync', 'ok')
       }
       return finish({ youtube: yt, ...had, later: false })
     }
 
     // tekst i vremena — korak po korak
-    let src = ''
     let out: Out | null = null
     try {
       const r = await fetch('/api/admin/lyrics/save', {
@@ -144,23 +147,20 @@ export function useSaveFlow() {
           const line = buf.slice(0, i).trim()
           buf = buf.slice(i + 1)
           if (!line) continue
-          const e = JSON.parse(line) as { type: string; key?: string; state?: St; secs?: number; error?: string } & Out
+          const e = JSON.parse(line) as { type: string; key?: string; state?: St; secs?: number } & Out
           if (e.type === 'done') out = e
           else if (e.type === 'error') throw new Error()
           else if (e.type === 'step') {
             const st = e.state!
-            if (e.key === 'video') row('video', st, st === 'ok' && e.secs ? clock(e.secs) : st === 'none' ? 'trajanje nepoznato' : undefined)
-            else if (e.key === 'site') {
-              if (st === 'ok') src = 'dinomerlin.com'
-              row('text', st === 'ok' ? 'ok' : 'run', st === 'fail' ? 'sajt ne odgovara' : 'dinomerlin.com')
-            }
-            else if (e.key === 'verse') {
-              if (st === 'ok') src = 'po stihu'
-              row('text', st === 'ok' ? 'ok' : 'run', 'po stihu')
-            } else if (e.key === 'lrclib') row('lrclib', st === 'fail' ? 'none' : st, st === 'none' ? 'nema' : st === 'fail' ? 'ne odgovara' : undefined)
-            else if (e.key === 'captions') row('captions', st, st === 'none' ? 'nema' : undefined)
-            else if (e.key === 'listen') row('listen', st, st === 'run' ? 'minut-dva' : st === 'none' ? 'nesigurno' : undefined)
-            else if (e.key === 'store') row('store', st, st === 'ok' ? (inp.remote ? 'GitHub' : 'odmah') : e.error)
+            if (e.key === 'video') {
+              if (st === 'ok' && e.secs) row('video', 'ok', `link dodan · ${clock(e.secs)}`)
+            } else if (e.key === 'site' || e.key === 'verse') {
+              if (st === 'run' || st === 'ok') row('text', st)
+            } else if (e.key === 'lrclib' || e.key === 'captions' || e.key === 'listen') {
+              // izvor vremena se ne prikazuje — jedan korak, ishod na kraju
+              if (st === 'run') row('sync', 'run', e.key === 'listen' ? 'traje minut-dva…' : undefined)
+              else if (st === 'ok') row('sync', 'ok')
+            } else if (e.key === 'store') row('store', st)
           }
         }
       }
@@ -168,16 +168,16 @@ export function useSaveFlow() {
       out = null
     }
     if (!out) {
-      row('store', 'fail', 'nije uspjelo')
+      row('store', 'fail')
       return finish({ youtube: true, ...had, later: false })
     }
-    if (out.lyrics) row('text', 'ok', `${src || (had.text ? 'spremljen' : 'LRCLIB')} · ${rows(out.lines)}`)
-    else row('text', 'none', 'nema')
-    if (out.published) row('publish', 'ok', '~2 min')
+    if (out.lyrics) row('text', 'ok', `pronađen · ${rows(out.lines)}`)
+    else row('text', 'none')
+    if (out.published) row('publish', 'ok')
 
-    // produkcija bez vremena redova: GitHub (titl, preslušavanje) — prati se posao
+    // produkcija bez vremena redova: usklađivanje ide u pozadini — prati se posao
     if (out.github) {
-      row('github', 'run', 'GitHub · u redu')
+      row('sync', 'run', 'čeka na red…')
       row('store', 'wait')
       const t0 = Date.now()
       let got: string | null = null
@@ -192,7 +192,7 @@ export function useSaveFlow() {
           continue
         }
         if (q.job === 'run') {
-          row('github', 'run', 'GitHub · radi')
+          row('sync', 'run', 'traje par minuta…')
           continue
         }
         got = q.job === 'ok' ? (q.items?.[0]?.lyrics ?? null) : 'fail'
@@ -200,48 +200,62 @@ export function useSaveFlow() {
       }
       if (!live()) return
       if (!got || got === 'fail') {
-        row('github', 'fail', got ? 'nije uspjelo' : 'GitHub ne kreće')
+        row('sync', 'fail', got ? 'nije uspjelo' : 'nije krenulo')
         return finish({ youtube: true, text: Boolean(out.lyrics) || had.text, synced: had.synced, later: false })
       }
-      row('github', got === 'synced' ? 'ok' : 'none', got === 'synced' ? 'prati pjesmu' : 'bez vremena')
-      row('store', 'ok', 'GitHub')
-      row('publish', 'ok', '~2 min')
+      row('sync', got === 'synced' ? 'ok' : 'none')
+      if (!out.lyrics && (got === 'synced' || got === 'plain')) row('text', 'ok')
+      row('store', 'ok')
+      row('publish', 'ok')
       return finish({ youtube: true, text: got === 'synced' || got === 'plain' || Boolean(out.lyrics), synced: got === 'synced', later: true })
     }
-    finish({
-      youtube: true,
-      text: Boolean(out.lyrics) || had.text,
-      synced: out.lyrics === 'synced' || had.synced,
-      later: Boolean(out.published),
-    })
+    const synced = out.lyrics === 'synced' || had.synced
+    row('sync', synced ? 'ok' : 'none', synced || out.lyrics ? undefined : 'nema teksta')
+    finish({ youtube: true, text: Boolean(out.lyrics) || had.text, synced, later: Boolean(out.published) })
   }, [])
 
-  return { job, shown, start, hide: useCallback(() => setShown(false), []) }
+  return {
+    job,
+    shown,
+    start,
+    /** spusti u traku — posao ide dalje */
+    hide: useCallback(() => setShown(false), []),
+    open: useCallback(() => setShown(true), []),
+    /** gotov posao se zatvara skroz, onaj koji traje ide u traku */
+    close: useCallback(() => {
+      setShown(false)
+      setJob((j) => (j && j.end !== null ? null : j))
+    }, []),
+  }
 }
 
 export const saveTitle = (j: SaveJob) => (j.end === null ? 'Čuvanje…' : j.check ? 'Sačuvano' : 'Nije sačuvano')
 
-export function SaveSteps({ job, onClose }: { job: SaveJob; onClose: () => void }) {
+export function SaveSteps({ job, onHide, onClose }: { job: SaveJob; onHide: () => void; onClose: () => void }) {
   const done = job.end !== null
   return (
     <div className="pb-1" data-save-flow>
       {job.check && <Checklist check={job.check} />}
       <ol className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-1.5">
-        {ORDER.filter((k) => job.rows[k] !== 'skip').map((k) => (
-          <li key={k} className="flex items-center gap-3 rounded-xl px-2.5 py-2" data-step={k} data-state={job.rows[k]}>
-            <Mark st={job.rows[k]} />
-            <span className={`min-w-0 flex-1 truncate text-[13px] ${job.rows[k] === 'wait' ? 'text-white/35' : 'text-white/85'}`}>{LABEL[k]}</span>
-            {job.notes[k] && (
-              <span className={`max-w-[48%] truncate text-[11px] ${job.rows[k] === 'fail' ? 'text-rose-200/70' : 'text-white/40'}`}>{job.notes[k]}</span>
-            )}
-          </li>
-        ))}
+        {ORDER.filter((k) => job.rows[k] !== 'skip').map((k) => {
+          const st = job.rows[k]
+          const desc = job.notes[k] ?? DESC[k][st]
+          return (
+            <li key={k} className="flex items-center gap-3 rounded-xl px-2.5 py-2" data-step={k} data-state={st}>
+              <Mark st={st} />
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-[13px] ${st === 'wait' ? 'text-white/40' : 'text-white/85'}`}>{LABEL[k]}</span>
+                {desc && <span className={`block truncate text-[11px] ${st === 'fail' ? 'text-rose-200/70' : 'text-white/40'}`}>{desc}</span>}
+              </span>
+            </li>
+          )
+        })}
       </ol>
       <div className="mt-4 flex items-center justify-between gap-3">
         <Elapsed from={job.start} to={job.end} />
         <button
           type="button"
-          onClick={onClose}
+          onClick={done ? onClose : onHide}
           data-save-close
           className="flex h-10 items-center rounded-full px-5 text-[13px] font-semibold text-black"
           style={done ? { background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})` } : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.75)' }}
@@ -253,14 +267,50 @@ export function SaveSteps({ job, onClose }: { job: SaveJob; onClose: () => void 
   )
 }
 
+/** Sakriveno čuvanje — traka dolje; klik vraća modal. */
+export function SaveDock({ job, onOpen, onClose }: { job: SaveJob; onOpen: () => void; onClose: () => void }) {
+  const done = job.end !== null
+  const all = job.check && job.check.youtube && job.check.text && job.check.synced
+  const st: St | 'warn' = !done ? 'run' : !job.check ? 'fail' : all ? 'ok' : 'warn'
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 16 }}
+      transition={{ duration: 0.22 }}
+      className="fixed inset-x-0 z-50 mx-auto flex w-[min(360px,calc(100vw-32px))] items-center gap-1 rounded-full border border-white/10 bg-[#141210]/95 p-1 pl-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.6)] backdrop-blur-xl sm:left-auto sm:right-5 sm:mx-0"
+      style={{ bottom: 'max(16px, env(safe-area-inset-bottom))' }}
+      data-save-dock
+    >
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1.5 pl-1.5 pr-2 text-left" aria-label="Prikaži čuvanje">
+        <Mark st={st} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] text-white/90">{job.song}</span>
+          <span className="block text-[11px] text-white/45">
+            {done ? (all ? 'Sve je spremno' : job.check ? 'Sačuvano, nešto fali' : 'Nije sačuvano') : 'Čuvanje…'}
+          </span>
+        </span>
+        {!done && <Elapsed from={job.start} to={job.end} />}
+      </button>
+      {done && (
+        <button type="button" onClick={onClose} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/45 hover:bg-white/[0.06] hover:text-white/80" aria-label="Zatvori">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      )}
+    </motion.div>
+  )
+}
+
 function Checklist({ check }: { check: NonNullable<SaveJob['check']> }) {
-  const items: [string, boolean][] = [
-    ['Stih', true],
-    ['YouTube', check.youtube],
-    ['Tekst', check.text],
-    ['Prati pjesmu', check.synced],
+  const items: [string, string, boolean][] = [
+    ['Stih', 'sačuvan', true],
+    ['YouTube', check.youtube ? 'link dodan' : 'nema linka', check.youtube],
+    ['Tekst pjesme', check.text ? 'pronađen' : 'nije pronađen', check.text],
+    ['Usklađivanje', check.synced ? 'prati pjesmu' : 'bez vremena', check.synced],
   ]
-  const all = items.every(([, ok]) => ok)
+  const all = items.every(([, , ok]) => ok)
   return (
     <div className="mb-4 rounded-2xl border p-4" style={{ borderColor: all ? `${BRAND.gold}40` : 'rgba(255,255,255,0.1)', background: all ? `${BRAND.gold}0d` : 'rgba(255,255,255,0.02)' }} data-save-check={all ? 'ok' : 'warn'}>
       <p className="text-[15px] text-white/90" style={{ fontFamily: 'var(--font-serif), serif' }}>
@@ -268,10 +318,13 @@ function Checklist({ check }: { check: NonNullable<SaveJob['check']> }) {
       </p>
       {check.later && <p className="mt-0.5 text-[11px] text-white/45">U aplikaciji za ~2 min</p>}
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {items.map(([label, ok]) => (
-          <span key={label} className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-black/20 px-2.5 py-2 text-[12px] text-white/80">
+        {items.map(([label, desc, ok]) => (
+          <span key={label} className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-black/20 px-2.5 py-2">
             <Mark st={ok ? 'ok' : 'warn'} />
-            {label}
+            <span className="min-w-0">
+              <span className="block truncate text-[12px] text-white/85">{label}</span>
+              <span className="block truncate text-[10.5px] text-white/40">{desc}</span>
+            </span>
           </span>
         ))}
       </div>

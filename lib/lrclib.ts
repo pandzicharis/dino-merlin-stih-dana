@@ -3,8 +3,9 @@
  *
  * LRC je tekst s vremenom svakog reda (`[01:23.45] red`). Vrijeme vrijedi
  * samo za snimak tog trajanja, pa se uzima samo zapis čije trajanje je
- * unutar par sekundi od našeg fajla (data/audio.json) — inače ostaje običan
- * tekst (lib/dino-site.ts). Naziv na LRCLIB-u je često naslov s YouTubea
+ * unutar par sekundi od našeg videa i čiji redovi staju u njega — inače
+ * ostaje običan tekst (lib/dino-site.ts). Rezerva: prvo se prave svoja
+ * vremena (lib/lyrics-store.ts). Naziv na LRCLIB-u je često naslov s YouTubea
  * ("01 Ruza", "(10)Dino Merlin - Hitna"), pa se poredi očišćen.
  *
  * Server zna odgovoriti 503 (pretrpan) — pokuša se još tri puta; nađeno se
@@ -119,7 +120,9 @@ export function lrcOf(song: string, duration: number, fresh = false, hint: LrcHi
     const names = [...new Map([song, ...(hint.titles ?? [])].map(fix).filter((t) => songKey(t)).map((t) => [songKey(t), t] as const)).values()]
     const keys = new Set(names.map(songKey))
     const ours = hint.lines?.filter(Boolean) ?? []
-    const fits = (r: Entry) => Boolean(r.syncedLyrics) && !r.instrumental && Math.abs(r.duration - duration) <= SLACK
+    // i vremena moraju stati u snimak — zapis drugog izdanja zna nositi tuđe trajanje (Školjka: 268 s, redovi do 280 s)
+    const ends = (r: Entry) => (parseLrc(r.syncedLyrics!).filter((s) => s.l).at(-1)?.t ?? Infinity) < duration + 1
+    const fits = (r: Entry) => Boolean(r.syncedLyrics) && !r.instrumental && Math.abs(r.duration - duration) <= SLACK && ends(r)
     // ista pjesma: po nazivu (očišćenom), ili pod drugim nazivom — kad ima naše redove
     const same = (r: Entry) => keys.has(songKey(clean(r.trackName))) || (ours.length > 0 && overlap(linesOf(r), ours) >= MATCH)
     const list: Entry[] = []

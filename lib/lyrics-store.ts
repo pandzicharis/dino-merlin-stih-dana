@@ -5,8 +5,8 @@
  *
  * Kao pjesma (public/audio) i trajanje (data/audio.json): kad se pjesma
  * preuzme — admin lokalno, `npm run audio`, GitHub (.github/workflows/audio.yml)
- * — uz nju se jednom spremi i tekst: s dinomerlin.com (lib/dino-site.ts) i,
- * ako LRCLIB ima zapis našeg trajanja, s vremenom redova (lib/lrclib.ts).
+ * — uz nju se jednom spremi i tekst: s dinomerlin.com (lib/dino-site.ts) i s
+ * vremenom redova po njenom videu (titl, preslušavanje); rezerva je LRCLIB (lib/lrclib.ts).
  * Spremljen tekst /api/lyrics daje odmah, bez ijednog sajta.
  *
  * Spremi se samo kad su oba izvora odgovorila — inače drugi put. Novi pokušaj
@@ -23,7 +23,8 @@ import { alignedOf } from './yt-align'
 
 /**
  * `offset`: pomak teksta u sekundama (+ = redovi svijetle ranije) — admin ga podesi kad LRC kasni ili žuri.
- * `duration`: trajanje snimka za koji vrijede vremena redova (YouTube video) — plejer ga poredi s videom.
+ * `duration`: svoje trajanje pjesme — video za koji vrijede vremena redova (plejer ga poredi s videom);
+ * spremi se i uz tekst bez vremena, pa sljedeće usklađivanje ne zavisi od YouTubea.
  */
 export type StoredLyrics = { title: string; lines: string[]; url?: string; synced?: SyncedLine[]; duration?: number; offset?: number }
 
@@ -58,9 +59,9 @@ export type LyricsStep = { key: 'site' | 'verse' | 'lrclib' | 'captions' | 'list
 /**
  * Tekst iz svih izvora, redom — kad jedan nema, ide se na sljedeći:
  *   tekst     dinomerlin.com po nazivu, pa po stihu; inače LRCLIB
- *   vremena   LRCLIB po nazivu, pa po drugim nazivima sa sajta i po redovima
- *             pjesme; pa titlovi na videu pjesme (gdje ima yt-dlp-a); pa
- *             preslušavanje pjesme (`hint.listen`) — tekst se uskladi sa zvukom
+ *   vremena   svoja, po videu pjesme: titlovi na videu (gdje ima yt-dlp-a), pa
+ *             preslušavanje pjesme (`hint.listen`) — tekst se uskladi sa zvukom;
+ *             tek kad svojih nema, LRCLIB (zapis istog trajanja, redovi u snimku)
  * `duration`: trajanje snimka koji se pušta (lib/yt-duration.ts); `fresh`: LRCLIB iznova;
  * `step`: javlja svaki korak dok traje.
  * null (pokuša se opet) kad LRCLIB ne odgovori, a vremena nema ni na titlu;
@@ -87,12 +88,12 @@ export async function fetchLyrics(
   step({ key: 'lrclib', state: 'run' })
   const lrc = await lrcOf(song, duration, fresh, { titles: page ? [page.title, ...altTitles(page.title)] : [], album: page?.album, lines: ours }).catch(() => null)
   step({ key: 'lrclib', state: !lrc ? 'fail' : lrc.synced ? 'ok' : 'none' })
-  // vremena s titla videa — kad ih LRCLIB nema; titl se provjeri po tekstu pjesme
   // tekst pjesme: sa sajta, pa već spremljen, pa LRCLIB
   const text = page?.lines.length ? page.lines : hint.lines?.some(Boolean) ? hint.lines : (lrc?.plain ?? [])
   const check = text.length ? text : verse
-  let synced = lrc?.synced ?? null
-  if (!synced && hint.youtube) {
+  // svoja vremena — po videu pjesme: titl (provjeren po tekstu), pa preslušavanje; LRCLIB tek kad svojih nema
+  let synced: SyncedLine[] | null = null
+  if (hint.youtube) {
     if (process.env.VERCEL) step({ key: 'captions', state: 'skip' })
     else {
       step({ key: 'captions', state: 'run' })
@@ -100,7 +101,6 @@ export async function fetchLyrics(
       step({ key: 'captions', state: synced ? 'ok' : 'none' })
     }
   }
-  // zadnje: pjesma se presluša i naš tekst uskladi sa zvukom
   if (!synced && hint.youtube && text.length) {
     if (!hint.listen) step({ key: 'listen', state: 'skip' })
     else {
@@ -109,13 +109,16 @@ export async function fetchLyrics(
       step({ key: 'listen', state: synced ? 'ok' : 'none' })
     }
   }
+  synced ??= lrc?.synced ?? null
   if (!lrc && !synced) return null
   if (page === undefined && !synced && !lrc?.plain?.length) return null
   return {
     title: page?.title ?? song,
     lines: text,
     ...(page ? { url: page.url } : {}),
-    ...(synced ? { synced, ...(duration ? { duration: Math.round(duration * 10) / 10 } : {}) } : {}),
+    ...(synced ? { synced } : {}),
+    // svoje trajanje pjesme — ostaje i uz tekst bez vremena, za sljedeće usklađivanje
+    ...(duration ? { duration: Math.round(duration * 10) / 10 } : {}),
   }
 }
 
