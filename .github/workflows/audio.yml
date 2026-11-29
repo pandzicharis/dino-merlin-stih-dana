@@ -41,18 +41,34 @@ jobs:
           node-version: 22
 
       - uses: actions/setup-python@v5
+        id: py
         with:
           python-version: '3.12'
 
       # yt-dlp za YouTube treba JavaScript runtime (deno)
       - uses: denoland/setup-deno@v2
 
-      - name: yt-dlp
-        run: python -m pip install --quiet --upgrade "yt-dlp[default]"
+      # Python paketi (yt-dlp, Whisper sa stable-ts) u kešu — instalacija samo prvi put,
+      # poslije par sekundi. Preslušavanje (lib/yt-align.ts, scripts/align-lyrics.py): kad
+      # tekst nema vremena ni na LRCLIB-u ni na titlu, Whisper zapiše pjesmu i naš tekst se
+      # poravna sa zapisom.
+      - name: Python paketi (keš)
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.py.outputs.python-version }}-v1
 
-      # Preslušavanje pjesme (lib/yt-align.ts, scripts/align-lyrics.py): kad tekst
-      # nema vremena ni na LRCLIB-u ni na titlu, Whisper zapiše pjesmu i naš tekst
-      # se poravna sa zapisom (stable-ts, scripts/align-lyrics.py). Modeli ostaju u kešu.
+      - name: Python paketi
+        env:
+          PIP_DISABLE_PIP_VERSION_CHECK: '1'
+        # packaging: silero VAD (torch hub) ga uvozi, a stable-ts ga ne povuče
+        run: |
+          [ -x ~/venv/bin/python ] || python -m venv ~/venv
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+          ~/venv/bin/python -m pip install --quiet --upgrade "yt-dlp[default]"
+          ~/venv/bin/python -m pip install --quiet stable-ts packaging
+
+      # Whisper modeli ostaju u kešu
       - name: Whisper modeli (keš)
         if: github.event.action == 'lyrics-sync' || github.event.action == 'sync' || (vars.FF_OWN_AUDIO == '1' && (github.event.action == 'audio' || github.event_name == 'workflow_dispatch'))
         uses: actions/cache@v4
@@ -61,11 +77,6 @@ jobs:
             ~/.cache/whisper
             ~/.cache/torch/hub
           key: whisper-small-v2
-
-      - name: Whisper
-        if: github.event.action == 'lyrics-sync' || github.event.action == 'sync' || (vars.FF_OWN_AUDIO == '1' && (github.event.action == 'audio' || github.event_name == 'workflow_dispatch'))
-        # packaging: silero VAD (torch hub) ga uvozi, a stable-ts ga ne povuče
-        run: python -m pip install --quiet stable-ts packaging
 
       # YouTube GitHubove servere bez prijave odbije ("Sign in to confirm you're
       # not a bot") — zato kolačići YouTube naloga, iz tajne YT_COOKIES (DEPLOY.md)
@@ -112,6 +123,9 @@ jobs:
           STIH_AUDIO_FETCH: '1'
           NEXT_PUBLIC_FF_OWN_AUDIO: ${{ vars.FF_OWN_AUDIO }}
           SYNC_SONGS: ${{ github.event.client_payload.songs }}
+          # stih sačuvan upravo (modal čuvanja) — pjesma i link i prije nego ih javni katalog ima
+          AUDIO_SONG: ${{ github.event.client_payload.song }}
+          AUDIO_YOUTUBE: ${{ github.event.client_payload.youtube }}
         run: npx -y tsx@4.23.13 scripts/audio-sync.ts
 
       # Pjesme idu preko YouTube plejera (lib/youtube.ts) — vlastiti fajlovi

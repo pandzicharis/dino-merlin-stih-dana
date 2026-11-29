@@ -158,23 +158,18 @@ function itemsOf(lines: string[], synced: { t: number }[] | null): Item[] {
  * znak muzike. Bez vremena: stoji i otvori se od početka. Tvoj
  * stih je u zlatu. Bez teksta: samo stih.
  */
-/** red koji se pjeva: uvećanje i svjetlo mekano (slova ostaju iste veličine); veličina slova
- *  se mijenja samo s tekstom preko cijelog ekrana — u istom potezu kao ladica */
-const LINE_TRANSITION =
-  'transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease, color 0.5s ease, font-size 0.5s cubic-bezier(0.4, 0, 0.2, 1), line-height 0.5s cubic-bezier(0.4, 0, 0.2, 1)'
+/** red koji se pjeva: uvećanje i svjetlo mekano (slova ostaju iste veličine) */
+const LINE_TRANSITION = 'transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease, color 0.5s ease'
 
 export function LyricsView({
   verse,
   lyrics,
   anchor = 0.3,
-  big = false,
 }: {
   verse: Verse
   lyrics: LyricsData | null | 'loading'
   /** gdje stoji red koji se pjeva (dio visine) */
   anchor?: number
-  /** tekst preko cijelog ekrana (plejer): krupnija slova */
-  big?: boolean
 }) {
   const mine = useMemo(() => verseMatcher(verse.text), [verse.text])
   const data = lyrics && lyrics !== 'loading' ? lyrics : null
@@ -313,7 +308,7 @@ export function LyricsView({
               // Svi redovi su iste veličine: red koji se pjeva se samo malo poveća (slika,
               // ne slova) i zasvijetli — ništa se ne preslaže ni ne prelama usput, pa prelaz s
               // reda na red teče glatko, a tekst za njim mekano klizi (ostaje na sredini)
-              className={`origin-center [text-wrap:balance] ${note ? 'py-1 text-[13px] italic leading-snug' : big ? 'text-[24px] leading-[1.55]' : 'text-[20px] leading-[1.6]'} ${synced ? 'cursor-pointer' : ''}`}
+              className={`origin-center [text-wrap:balance] ${note ? 'py-1 text-[13px] italic leading-snug' : 'text-[20px] leading-[1.6]'} ${synced ? 'cursor-pointer' : ''}`}
               style={{
                 fontFamily: SERIF,
                 color: gold ? BRAND.gold : '#fff',

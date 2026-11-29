@@ -5,6 +5,7 @@ import { useReducedMotion } from 'motion/react'
 import type { Verse } from '@/data/verses'
 import { useDevParams } from '@/lib/client-store'
 import { isProbe, markOpen, markSeen, unseat, useDraw, useStreak, type ListVerse } from '@/lib/draw'
+import type { Plan } from '@/lib/schedule'
 import { noteOpen } from '@/lib/storage'
 import { primeVerses } from '@/lib/verses-client'
 import { AUTOPLAY } from '@/lib/player'
@@ -21,29 +22,34 @@ import { UpdatePrompt } from './UpdatePrompt'
 import { PullRefresh } from './PullRefresh'
 import { INTRO_DONE, IntroHost, playDraw } from './IntroSplash'
 import { primeLyrics } from './Lyrics'
-import { trackStat } from '@/lib/stats-client'
+import { trackStat, trackVisit } from '@/lib/stats-client'
 import { Icon, toast } from './Toast'
+
+const NO_PLAN: Plan = {}
 
 /**
  * Rješava KOJI stih se prikazuje.
  *
- * Svako izvlači svoj (lib/draw.ts): stranica nosi listu, a uređaj izvuče
- * stih za danas i zapamti ga. Prvo otvaranje u danu ide uz animaciju
+ * Stih dana (lib/draw.ts): stranica nosi listu i plan (redom, ili stih koji je
+ * admin izabrao za dan), a uređaj izvuče stih za danas i zapamti ga. Prvo otvaranje u danu ide uz animaciju
  * izvlačenja. Prezentacija i dev `?verse=` i dalje pokazuju tačno zadani stih.
  */
 export function DailyVerse({
   serverDate,
   verses,
+  plan = NO_PLAN,
   deckVerse,
 }: {
   serverDate: string
   /** svi stihovi s oznakom aktivnog — iz aktivnih se izvlači */
   verses: ListVerse[]
+  /** dani koje je admin izabrao (kalendar) — lib/schedule.ts */
+  plan?: Plan
   /** stih prezentacije (lib/deck.ts) — da ga telefon u prezentaciji ima odmah */
   deckVerse?: Verse
 }) {
   const { date, verseId, mood } = useDevParams(serverDate)
-  const drawn = useDraw(date, verses, !verseId)
+  const drawn = useDraw(date, verses, plan, !verseId)
 
   // zadani stih (prezentacija, dev): iz liste, ili s `/api/day` ako ga nema
   const listed = verseId ? (verses.find((v) => v.id === verseId) ?? (deckVerse?.id === verseId ? deckVerse : undefined)) : undefined
@@ -162,7 +168,7 @@ export function DailyVerse({
           return clearPushMark()
         }
         // probni stih: dan se izvuče ispočetka — novi stih sam pokrene tombolu
-        if (unseat(date, verses)) return
+        if (unseat(date, verses, plan)) return
         if (reduced) {
           uncover()
           markHandled()
@@ -192,7 +198,7 @@ export function DailyVerse({
       document.removeEventListener('visibilitychange', onVisibility)
       navigator.serviceWorker?.removeEventListener('message', onMessage)
     }
-  }, [drawnId, verseId, date, reduced, verses])
+  }, [drawnId, verseId, date, reduced, verses, plan])
 
   // dodir na obavijest otvara `/?izvuci` (zastor iz <head>) — adresa se očisti
   useEffect(() => {
@@ -223,6 +229,8 @@ export function DailyVerse({
   useEffect(() => {
     if (shownId) trackStat(shownId, 'open')
   }, [shownId])
+  // uređaji: instalacija i dnevni dolazak (u aplikaciji / na webu)
+  useEffect(() => trackVisit(), [])
   useEffect(() => {
     const off = () => toast({ id: 'mreza', title: 'Bez mreže', sub: 'Stih i tekst su tu — pjesma kad se mreža vrati.', icon: <Icon.info /> }, 4200)
     window.addEventListener('offline', off)

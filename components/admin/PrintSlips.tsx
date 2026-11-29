@@ -26,6 +26,19 @@ const PAGE = { w: 210, h: 297 }
 const PAD = { x: 2.6, y: 1.6 }
 const MM = 96 / 25.4
 
+/** Stih u dva reda, podijeljen po riječima što bliže sredini. */
+function twoLines(text: string): string {
+  const w = text.split(/\s+/).filter(Boolean)
+  if (w.length < 2) return text
+  let best = 1
+  let diff = Infinity
+  for (let i = 1; i < w.length; i++) {
+    const d = Math.abs(w.slice(0, i).join(' ').length - w.slice(i).join(' ').length)
+    if (d < diff) [best, diff] = [i, d]
+  }
+  return `${w.slice(0, best).join(' ')}\n${w.slice(best).join(' ')}`
+}
+
 /** Veličina slova (mm) da najduži red stane u širinu, a svi redovi u visinu. */
 function slipFont(text: string): number {
   const lines = text.split('\n')
@@ -197,7 +210,7 @@ function A4({ slips, style }: { slips: AdminVerse[]; style?: React.CSSProperties
       >
         {Array.from({ length: PER_PAGE }, (_, i) => {
           const v = slips[i]
-          const text = v ? paperText(v.text) : ''
+          const text = v ? twoLines(paperText(v.text)) : ''
           return (
             <div
               key={i}

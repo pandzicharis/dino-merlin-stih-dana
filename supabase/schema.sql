@@ -347,9 +347,9 @@ grant execute on function release_push_lock(text, uuid)                         
 --  Stihovi — uređuje ih admin (/admin)
 --
 --  Svako izvlači svoj stih na uređaju (lib/draw.ts), iz aktivnih stihova.
---  Rasporeda više nema: `verse_schedule` i `catalog_meta` aplikacija ne
---  čita ni ne piše. Ostaju ovdje da ponovno pokretanje fajla ne obori
---  postojeću bazu i da stari podaci ne nestanu; obrisati ih se smije.
+--  Kalendar: `verse_schedule` — stih koji je admin izabrao za dan (manual)
+--  i sidra (današnji stih upisan prije izmjene kataloga). Ostali dani idu
+--  redom (lib/schedule.ts). `catalog_meta` se više ne koristi.
 --
 --  Dok je `verses` prazna, sajt koristi početnu listu iz data/verses.ts, a
 --  prva izmjena u adminu je upiše ovdje.
@@ -423,3 +423,30 @@ as $$
 $$;
 
 alter table verse_stats enable row level security;
+
+-- Uređaji (admin → Statistika) — opet bez ličnih podataka, samo brojevi po
+-- danu: prvo pokretanje instalirane aplikacije na uređaju (instalacija) i
+-- dnevni dolazak, u aplikaciji ili na webu (lib/stats-client.ts trackVisit).
+create table if not exists app_stats (
+  day       date primary key default current_date,
+  installs  integer not null default 0,
+  app_opens integer not null default 0,
+  web_opens integer not null default 0
+);
+
+create or replace function bump_app_stat(kind text)
+returns void
+language sql
+as $$
+  insert into app_stats (day, installs, app_opens, web_opens)
+  values (current_date, (kind = 'install')::int, (kind = 'app')::int, (kind = 'web')::int)
+  on conflict (day) do update set
+    installs  = app_stats.installs  + excluded.installs,
+    app_opens = app_stats.app_opens + excluded.app_opens,
+    web_opens = app_stats.web_opens + excluded.web_opens;
+$$;
+
+alter table app_stats enable row level security;
+
+revoke all on function bump_app_stat(text) from public, anon, authenticated;
+grant execute on function bump_app_stat(text) to service_role;

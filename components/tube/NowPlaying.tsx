@@ -14,7 +14,6 @@ import { DrawerHeader } from '../DrawerIcon'
 import { GiftCardWide, useGiftLink } from '../GiftLink'
 import { QrToggle } from '../VerseQr'
 import { EqBars } from '../EqBars'
-import { ExpandMorph } from '../ExpandIcon'
 import { ListenFooter } from './Listen'
 import { Slot } from './Slot'
 import { TubeControls } from './Transport'
@@ -32,8 +31,10 @@ import { LyricsView, useTubeLyrics } from './TubeLyrics'
  *              nazad, pusti, sljedeća, ponovi (Transport.tsx `TubeControls`)
  *   tekst      harmonika, zatvorena: otvorena raširi ladicu do vrha i tekst
  *              prati pjesmu (TubeLyrics.tsx)
- *   podnožje   znakovi platformi (Listen.tsx); uz otvoren tekst sitniji, a na niskom
- *              ekranu sklonjeni
+ *   podnožje   znakovi platformi (Listen.tsx); uz otvoren tekst sklonjeni
+ *
+ * Otvoren tekst: red pjesme ostaje, sažet (manji omot, bez "Trenutno"),
+ * podnožje se skloni — tekst dobije ekran, a pjesma se i dalje zna.
  *
  * Ladica je visoka koliko joj treba (`onHeight` — visina koju traži):
  * zatvoren tekst — sadržaj, otvoren — do vrha ekrana. Visina klizi
@@ -77,17 +78,14 @@ export function NowPlaying({
   const [open, setOpen] = useState(false)
   // tekst je u ladici: otvoren, ili se upravo zatvara (ladica se spušta, tekst se gasi)
   const [shown, setShown] = useState(false)
-  // tekst preko cijelog ekrana: zaglavlje, pjesma i podnožje se sklone, a video
-  // (YouTube ga traži vidljivog) i kontrole ostaju — sve ostalo je tekst
-  const [focus, setFocus] = useState(false)
   const toggle = () => {
     haptic(6)
     if (!open) setShown(true)
-    else setFocus(false)
     setOpen(!open)
   }
-  const big = focus && open
   const wide = shown && has
+  // otvoren tekst: red pjesme se sažme (manji omot, bez "Trenutno"), podnožje se skloni
+  const lean = open && has
   const playing = tube.status === 'playing'
   const m = MOODS[verse.mood]
   const cover = albumOf(verse.album)?.cover
@@ -162,19 +160,15 @@ export function NowPlaying({
   return (
     <div className={`relative flex min-h-0 flex-1 flex-col ${tall ? 'overflow-y-auto overflow-x-hidden overscroll-contain' : ''}`}>
       <div ref={inner} className={`flex flex-col ${wide ? 'min-h-0 flex-1' : ''}`}>
-        {/* tekst preko ekrana: zaglavlje i pjesma se sklope i pretope (ne nestanu u
-            kadru) — video, kontrole i tekst klize gore u istom potezu kao podnožje dole */}
-        <div className="grid shrink-0" style={fold(big)} inert={big}>
-          <div className="min-h-0 overflow-hidden">
-            <DrawerHeader
-              icon={<NoteIcon />}
-              eyebrow="Stih"
-              title={asWritten(verse.text).replace(/\s*\n\s*/g, ' ')}
-              onClose={onClose}
-              minimize={minimize}
-              action={<QrToggle on={qrOn} onClick={toggleQr} />}
-            />
-          </div>
+        <div className="shrink-0">
+          <DrawerHeader
+            icon={<NoteIcon />}
+            eyebrow="Stih"
+            title={asWritten(verse.text).replace(/\s*\n\s*/g, ' ')}
+            onClose={onClose}
+            minimize={minimize}
+            action={<QrToggle on={qrOn} onClick={toggleQr} />}
+          />
         </div>
 
         <div className="shrink-0 px-[10px] pt-3">
@@ -198,12 +192,10 @@ export function NowPlaying({
           </div>
         </div>
 
-        {/* pjesma — kao u plejeru sačuvanih, poravnata s videom (tekst preko ekrana: sklopljena) */}
-        <div className="grid shrink-0" style={fold(big)} inert={big}>
-        <div className="min-h-0 overflow-hidden">
-        <div className="flex items-center gap-2.5 px-[10px] pt-6">
+        {/* pjesma — kao u plejeru sačuvanih, poravnata s videom (otvoren tekst: sažeta) */}
+        <div className={`flex shrink-0 items-center gap-2.5 px-[10px] transition-[padding] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${lean ? 'pt-4' : 'pt-6'}`}>
           <span
-            className="block h-[58px] w-[58px] shrink-0 rounded-[10px] bg-cover bg-center"
+            className={`block shrink-0 rounded-[10px] bg-cover bg-center transition-[width,height] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${lean ? 'h-[42px] w-[42px]' : 'h-[58px] w-[58px]'}`}
             style={{
               backgroundImage: `url(${cover ? (thumbOf(cover) ?? cover) : '/icons/icon-192.png?v=2'})`,
               backgroundColor: m.gradient[1],
@@ -212,12 +204,17 @@ export function NowPlaying({
             aria-hidden
           />
           <div className="min-w-0 flex-1">
-            {/* trenutno slušaš — trake titraju dok svira (stoje kad je pauza) */}
-            <div className="mb-1.5 flex items-center gap-1.5">
-              <EqBars accent={m.accent} on={playing} h={9} />
-              <span className="whitespace-nowrap text-[8.5px] font-medium uppercase tracking-[0.26em]" style={{ color: m.accent }}>
-                {tube.status === 'paused' ? 'Pauzirano' : 'Trenutno'}
-              </span>
+            {/* trenutno slušaš — trake titraju dok svira (stoje kad je pauza); uz
+                otvoren tekst sklopljeno (traka teksta ima isti znak) */}
+            <div className="grid" style={fold(lean)} inert={lean}>
+              <div className="min-h-0 overflow-hidden">
+                <div className="mb-1.5 flex items-center gap-1.5">
+                  <EqBars accent={m.accent} on={playing} h={9} />
+                  <span className="whitespace-nowrap text-[8.5px] font-medium uppercase tracking-[0.26em]" style={{ color: m.accent }}>
+                    {tube.status === 'paused' ? 'Pauzirano' : 'Trenutno'}
+                  </span>
+                </div>
+              </div>
             </div>
             <p className="truncate text-[12.5px] font-semibold uppercase leading-tight tracking-[0.18em]" style={{ color: m.accent }}>
               {verse.song}
@@ -250,8 +247,6 @@ export function NowPlaying({
               </motion.button>
             )}
           </AnimatePresence>
-        </div>
-        </div>
         </div>
 
         {/* traka napretka i kontrole — nasumično, nazad, pusti, sljedeća, ponovi */}
@@ -301,40 +296,20 @@ export function NowPlaying({
                 animate={{ opacity: open ? 1 : 0 }}
                 transition={open ? { duration: 0.3, delay: 0.12 } : { duration: 0.22 }}
               >
-                <LyricsView verse={verse} lyrics={lyrics} anchor={0.5} big={big} />
-                {/* tekst preko cijelog ekrana i nazad — dole desno, kao kod videa */}
-                {open && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptic(6)
-                      setFocus(!focus)
-                    }}
-                    aria-pressed={focus}
-                    aria-label={focus ? 'Tekst u ladici' : 'Tekst preko cijelog ekrana'}
-                    title={focus ? 'Tekst u ladici' : 'Tekst preko cijelog ekrana'}
-                    data-lyrics-focus
-                    className="absolute bottom-3 right-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/75 backdrop-blur-md transition-[color,transform] hover:text-white active:scale-95"
-                    style={focus ? { color: m.accent, borderColor: `${m.accent}66` } : undefined}
-                  >
-                    {/* isti znak kao "Raširi" na karti u sačuvanima: strelice se okrenu
-                        (svaka oko svoje sredine) i iz "raširi" postanu "skupi" — ništa ne trepne */}
-                    <ExpandMorph size={16} layer={focus ? FLIP_IN : FLIP_OUT} />
-                  </button>
-                )}
+                <LyricsView verse={verse} lyrics={lyrics} anchor={0.5} />
               </motion.div>
             )}
           </div>
         )}
 
         {/* podnožje: "Slušaj na" i platforme — bez linija, nisko, pri dnu (više mjesta iznad);
-            razmak iznad klizi zajedno s visinom ladice. Otvoren tekst: sitniji znakovi, a na
-            niskom ekranu (do 760 px) podnožje se skloni — tekstu ostane mjesta */}
+            razmak iznad klizi zajedno s visinom ladice. Otvoren tekst: podnožje se skloni —
+            tekstu ostane mjesta */}
         <div
-          className={`relative mx-[10px] grid shrink-0 pb-[max(0.15rem,calc(env(safe-area-inset-bottom)-0.75rem))] transition-[padding,grid-template-rows,opacity,visibility] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${big ? 'invisible grid-rows-[0fr] pt-0 opacity-0' : open && has ? 'grid-rows-[1fr] pt-4 [@media(max-height:760px)]:invisible [@media(max-height:760px)]:grid-rows-[0fr] [@media(max-height:760px)]:pt-0 [@media(max-height:760px)]:opacity-0' : 'grid-rows-[1fr] pt-10'} wide:pb-3`}
+          className={`relative mx-[10px] grid shrink-0 pb-[max(0.15rem,calc(env(safe-area-inset-bottom)-0.75rem))] transition-[padding,grid-template-rows,opacity,visibility] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${open && has ? 'invisible grid-rows-[0fr] pt-0 opacity-0' : 'grid-rows-[1fr] pt-10'} wide:pb-3`}
         >
           <div className="min-h-0 overflow-hidden">
-            <ListenFooter verse={verse} videoId={id} small={open && has} />
+            <ListenFooter verse={verse} videoId={id} />
           </div>
         </div>
       </div>
@@ -342,15 +317,10 @@ export function NowPlaying({
   )
 }
 
-/** strelice znaka raširi ⇄ skupi: okretanje u istom ritmu kao sklapanje ladice */
-const FLIP = 'transform 0.5s cubic-bezier(0.22, 1, 0.36, 1)'
-const FLIP_OUT: CSSProperties = { transform: 'rotate(0deg)', transition: FLIP }
-const FLIP_IN: CSSProperties = { transform: 'rotate(180deg)', transition: FLIP }
-
 /**
- * Sklapanje dijela ladice (tekst preko ekrana): visina na nulu u istom potezu
- * kao podnožje i slova teksta; sadržaj se pretopi brže dok se sklapa, a pri
- * vraćanju tek kad se mjesto otvori.
+ * Sklapanje dijela ladice (otvoren tekst): visina na nulu u istom potezu kao
+ * podnožje; sadržaj se pretopi brže dok se sklapa, a pri vraćanju tek kad se
+ * mjesto otvori.
  */
 function fold(gone: boolean): CSSProperties {
   return {

@@ -141,7 +141,7 @@ export function TubeCapsule({
 
       {/* pusti — YouTube znak */}
       <span className="flex h-11 w-11 shrink-0 items-center justify-center transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
-        <YouTubeLogo width={36} style={{ filter: 'drop-shadow(0 6px 14px rgba(255,0,51,0.4))' }} />
+        <YouTubeLogo width={36} style={{ filter: 'drop-shadow(0 6px 14px rgba(191,168,127,0.35))' }} />
       </span>
     </button>
   )

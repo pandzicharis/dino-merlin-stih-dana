@@ -122,17 +122,22 @@ export async function fetchLyrics(
 /* upisi jedan za drugim — dvije pjesme odjednom ne pregaze jedna drugu */
 let queue: Promise<unknown> = Promise.resolve()
 
-/** Izmijeni data/lyrics.json (atomski, ključevi po abecedi, pjesma u jednom redu). */
+/** data/lyrics.json kao tekst: ključevi po abecedi, pjesma u jednom redu (i kad ga upiše GitHub API, lib/github.ts). */
+export function formatLyrics(d: Record<string, StoredLyrics>): string {
+  const body = Object.keys(d)
+    .sort()
+    .map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(d[k])}`)
+    .join(',\n')
+  return body ? `{\n${body}\n}\n` : '{}\n'
+}
+
+/** Izmijeni data/lyrics.json (atomski). */
 export function updateLyrics(fn: (d: Record<string, StoredLyrics>) => void): Promise<void> {
   const job = queue.then(async () => {
     const d = await readLyrics()
     fn(d)
-    const body = Object.keys(d)
-      .sort()
-      .map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(d[k])}`)
-      .join(',\n')
     const tmp = `${FILE}.${process.pid}.tmp`
-    await writeFile(tmp, body ? `{\n${body}\n}\n` : '{}\n')
+    await writeFile(tmp, formatLyrics(d))
     await rename(tmp, FILE)
   })
   queue = job.catch(() => {})
@@ -161,14 +166,17 @@ export function lyricsState(file: string, stored: Record<string, StoredLyrics>):
   return !l ? 'missing' : l.synced ? 'synced' : 'plain'
 }
 
+/** Upiši nađen tekst pjesme `file` u `d`. */
+export function mergeLyrics(d: Record<string, StoredLyrics>, file: string, l: StoredLyrics) {
+  // tekst koji prati pjesmu ne zamijeni slabiji (LRCLIB zna vratiti manje kad je pretrpan)
+  if (d[file]?.synced && !l.synced) return
+  // podešen pomak ostaje i kad se tekst preuzme iznova
+  d[file] = d[file]?.offset ? { ...l, offset: d[file].offset } : l
+}
+
 /** Spremi nađen tekst pjesme `file` (data/lyrics.json). */
 export function keepLyrics(file: string, l: StoredLyrics): Promise<void> {
-  return updateLyrics((d) => {
-    // tekst koji prati pjesmu ne zamijeni slabiji (LRCLIB zna vratiti manje kad je pretrpan)
-    if (d[file]?.synced && !l.synced) return
-    // podešen pomak ostaje i kad se tekst preuzme iznova
-    d[file] = d[file]?.offset ? { ...l, offset: d[file].offset } : l
-  })
+  return updateLyrics((d) => mergeLyrics(d, file, l))
 }
 
 /** Preuzmi i spremi tekst pjesme `file` (ime fajla). false = izvor nije odgovorio. `fresh`: LRCLIB iznova; `hint`: link i stih. */

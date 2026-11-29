@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { isAdmin } from '@/lib/admin-auth'
 import { CatalogError, mutateCatalog, readCatalog, slugify, validateVerse, writable, type Catalog } from '@/lib/catalog'
+import { keepToday } from '@/lib/schedule-store'
 import { sameVerse } from '@/lib/text'
 
 export const runtime = 'nodejs'
@@ -48,6 +49,9 @@ export async function POST(req: Request) {
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Neispravan zahtjev.' }, { status: 400 })
 
   const bad = (error: string) => NextResponse.json({ error }, { status: 400 })
+
+  // današnji stih ostaje današnji — izmjena pomjeri krug tek od sutra (lib/schedule.ts)
+  await keepToday()
 
   let cat: Catalog
   try {

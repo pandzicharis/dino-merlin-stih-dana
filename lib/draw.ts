@@ -3,29 +3,20 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { Verse } from '@/data/verses'
 import { addDays, shownDay } from './date'
-import { isFirstVerse, youtubeId } from './text'
-import { playable } from './player'
-import { OWN_AUDIO } from './flags'
-
-/** Ima li stih pjesmu: vlastiti fajl (lib/flags.ts), inače video na YouTubeu. */
-const hasSong = (v: Verse) => (OWN_AUDIO ? playable(v) : Boolean(youtubeId(v.youtube)))
+import { isFirstVerse } from './text'
+import { hasSong, pickable, poolOf, scheduledId, type Plan } from './schedule'
 
 /**
- * SVAKOM SVOJ STIH — izvlačenje na uređaju.
+ * STIH DANA — izvlačenje na uređaju.
  *
- * Kao papirić s pulta u Magazi: svako izvuče svoj. Server o tome ne zna
- * ništa — stranica je i dalje ista za sve i dolazi s CDN-a, samo nosi listu
- * stihova, a izvlači se ovdje. 10 i 100.000 ljudi i dalje koštaju isto.
+ * Kao papirić s pulta u Magazi. Server o tome ne zna ništa — stranica je
+ * ista za sve i dolazi s CDN-a, nosi listu stihova i plan, a stih se
+ * izvlači ovdje. 10 i 100.000 ljudi i dalje koštaju isto.
  *
  * ── Pravila ────────────────────────────────────────────────────────────
  *
- *   špil      nasumično, ali bez ponavljanja: dok ne prođeš kroz sve aktivne
- *             stihove, nijedan se ne vrati. Onda novi krug, a zadnjih
- *             nekoliko iz starog ne mogu odmah opet.
- *   pjesma    ni ista pjesma (drugi stih iz nje) ne dolazi skoro opet:
- *             pjesma iz zadnjih SONG_GAP dana čeka, i preko granice kruga
- *             (ostanu li u krugu samo takve, odmah kreće novi), a drugi stih
- *             iste pjesme tek kad u krugu prođu sve ostale.
+ *   redom     stihovi idu redom, a admin za određeni dan može izabrati stih
+ *             (kalendar) — lib/schedule.ts. Svi isti dan imaju isti stih.
  *   dan       izvučen stih se zapamti za taj datum — isti dan je uvijek isti
  *             stih, i izmjena u adminu ga ne dira.
  *   prvi      prvi stih na uređaju je dobrodošlica "Mir svim dobrim ljudima"
@@ -42,8 +33,8 @@ export type ListVerse = Verse & { active?: boolean }
 
 type Entry = {
   id: string
-  /** krug špila */
-  r: number
+  /** krug špila (staro nasumično izvlačenje) */
+  r?: number
   /** zavrćen u tomboli (papirić sletio). Do tad se stih ne pokazuje —
    *  svako otvaranje je tombola, i poslije ubijene aplikacije. */
   seen?: 1
@@ -64,10 +55,6 @@ const KEY = 'stihdana:draw'
 const EVENT = 'stihdana:draw'
 /** Koliko dana istorije se pamti. */
 const KEEP = 500
-/** Zadnjih ovoliko iz starog kruga ne može odmah u novi. */
-const GAP = 7
-/** Pjesma koja je izvučena u zadnjih ovoliko dana čeka (najviše pola pjesama). */
-const SONG_GAP = 14
 
 /* ── stanje ─────────────────────────────────────────────────── */
 
@@ -122,56 +109,11 @@ function save(s: State) {
 
 /* ── izvlačenje ─────────────────────────────────────────────── */
 
-function rand(n: number): number {
-  try {
-    return crypto.getRandomValues(new Uint32Array(1))[0] % n
-  } catch {
-    return Math.floor(Math.random() * n)
-  }
-}
-
-/** Sljedeći stih poslije dana `past` (sortirani datumi, svi raniji). */
-function next(days: State['days'], past: string[], pool: string[], byId: Map<string, Verse>, avoid?: string): Entry {
-  const song = (id: string) => byId.get(id)?.song.trim().toLowerCase() ?? id
-  // pjesme iz zadnjih SONG_GAP dana (najviše pola svih pjesama) čekaju
-  const gap = Math.min(SONG_GAP, Math.floor(new Set(pool.map(song)).size / 2))
-  const lately = new Set(gap ? past.slice(-gap).map((d) => song(days[d].id)) : [])
-  const last = past.length ? days[past[past.length - 1]] : undefined
-  let r = last?.r ?? 0
-  // ovaj krug: od zadnjeg dana unazad, dok je krug isti; i prošli prije njega
-  const round = new Set<string>()
-  const prev = new Set<string>()
-  let i = past.length - 1
-  for (; i >= 0 && days[past[i]].r === r; i--) round.add(days[past[i]].id)
-  for (; i >= 0 && days[past[i]].r === r - 1; i--) prev.add(days[past[i]].id)
-  let cand = pool.filter((id) => !round.has(id) && !lately.has(song(id)))
-  if (cand.length) {
-    // drugi stih pjesme iz ovog kruga tek kad ostalih pjesama nestane, a
-    // preskočeni u prošlom krugu (pjesma im je bila nedavno) su prvi na redu
-    const played = new Set([...round].map(song))
-    for (const keep of [(id: string) => !played.has(song(id)), (id: string) => !prev.has(id)]) {
-      const pick = cand.filter(keep)
-      if (pick.length) cand = pick
-    }
-  } else {
-    // špil je prošao (ili su ostale samo nedavne pjesme — čekaju u novom) —
-    // novi krug, bez zadnjih nekoliko stihova i nedavnih pjesama iz starog
-    r += 1
-    const recent = new Set(past.slice(-Math.min(GAP, Math.floor(pool.length / 2))).map((d) => days[d].id))
-    const rest = pool.filter((id) => !recent.has(id))
-    cand = rest.filter((id) => !lately.has(song(id)))
-    if (!cand.length) cand = rest.length ? rest : pool
-  }
-  // pravi stih poslije probnog — ne isti ponovo
-  if (avoid && cand.length > 1) cand = cand.filter((id) => id !== avoid)
-  return { id: cand[rand(cand.length)], r }
-}
-
 /**
  * Sredi stanje za `today`: današnji stih ostaje kakav je, a ako ga nema —
  * izvuče se. Istorija starija od KEEP dana se zaboravi.
  */
-function settle(s: State, today: string, pool: string[], byId: Map<string, Verse>, avoid?: string, first?: string): State {
+function settle(s: State, today: string, verses: ListVerse[], plan: Plan, byId: Map<string, Verse>, avoid?: string, first?: string): State {
   const days: State['days'] = {}
   const oldest = addDays(today, -KEEP)
   for (const [d, e] of Object.entries(s.days)) {
@@ -189,26 +131,10 @@ function settle(s: State, today: string, pool: string[], byId: Map<string, Verse
     // dobrodošlica čeka prvo pravo otvaranje. Zamjena probnog (`avoid`) je
     // pravi stih — inače bi ga obavijest mijenjala u krug.
     const firstEver = !s.welcomed && !Object.values(s.days).some((e) => e.seen) && !avoid
-    const e = firstEver && first ? { id: first, r: 0 } : next(days, Object.keys(days).sort(), pool, byId, avoid)
-    days[today] = firstEver ? { ...e, pre: 1 } : e
+    const id = firstEver && first ? first : (scheduledId(poolOf(verses), pickable(verses), today, plan) ?? verses[0]?.id)
+    if (id) days[today] = firstEver && first ? { id, pre: 1 } : { id }
   }
   return { ...s, days }
-}
-
-/**
- * Iz čega se izvlači: aktivni stihovi čija je pjesma već u aplikaciji — bez
- * nje bi plejer ispod stiha bio nijem. Pjesma stigne (admin, workflow) → stih
- * ulazi u izvlačenje. Nijedan nema pjesmu (ili su svi arhivirani) → svi, da
- * špil nikad nije prazan. Dobrodošlice ("Mir svim dobrim ljudima") nema —
- * ona je samo prvi stih.
- */
-function poolOf(verses: ListVerse[]): string[] {
-  const rest = verses.filter((v) => !isFirstVerse(v.text))
-  const list = rest.length ? rest : verses
-  const a = list.filter((v) => v.active !== false)
-  const base = a.length ? a : list
-  const ready = base.filter(hasSong)
-  return (ready.length ? ready : base).map((v) => v.id)
 }
 
 /** Probni stih koji je upravo zamijenjen — pravo izvlačenje ga zaobiđe. */
@@ -218,10 +144,9 @@ let avoid: string | undefined
  * Stih koji ovaj uređaj ima za `date`. `null` dok se ne zna (server, prvi
  * frejm). `fresh`: danas još nije zavrćen — tombola, stih se ne smije vidjeti.
  */
-export function useDraw(date: string, verses: ListVerse[], on = true): { verse: Verse; fresh: boolean } | null {
+export function useDraw(date: string, verses: ListVerse[], plan: Plan, on = true): { verse: Verse; fresh: boolean } | null {
   const raw = useSyncExternalStore(subscribe, snapshot, () => null)
   const byId = useMemo(() => new Map<string, Verse>(verses.map((v) => [v.id, v])), [verses])
-  const pool = useMemo(() => poolOf(verses), [verses])
 
   // prvi stih svakom novom korisniku (lib/text.ts) — i kad je arhiviran; samo s pjesmom
   const first = useMemo(() => verses.find((v) => isFirstVerse(v.text) && hasSong(v))?.id, [verses])
@@ -234,8 +159,8 @@ export function useDraw(date: string, verses: ListVerse[], on = true): { verse: 
   // novi dan (i "izvuci ponovo" u dev traci): izvuci današnji
   useEffect(() => {
     if (!on || !missing) return
-    save(settle(parse(snapshot()), date, pool, byId, avoid, first))
-  }, [on, missing, date, pool, byId, first])
+    save(settle(parse(snapshot()), date, verses, plan, byId, avoid, first))
+  }, [on, missing, date, verses, plan, byId, first])
 
   if (!on || !verse || !entry) return null
   return { verse, fresh: !entry.seen }
@@ -278,14 +203,14 @@ export function isProbe(date: string): boolean {
  * Stigla obavijest na dan instalacije: probni stih iz uvoda se ne broji —
  * dan se izvuče ispočetka (s tombolom). `false` ako stih za `date` nije probni.
  */
-export function unseat(date: string, verses: ListVerse[]): boolean {
+export function unseat(date: string, verses: ListVerse[], plan: Plan): boolean {
   const s = parse(snapshot())
   const e = s.days[date]
   if (!e?.pre) return false
   delete s.days[date]
   avoid = e.id
   // pravi stih odmah, u istom potezu — ekran ni na frejm ne ostane bez stiha
-  save(settle(s, date, poolOf(verses), new Map(verses.map((v) => [v.id, v])), avoid))
+  save(settle(s, date, verses, plan, new Map(verses.map((v) => [v.id, v])), avoid))
   return true
 }
 

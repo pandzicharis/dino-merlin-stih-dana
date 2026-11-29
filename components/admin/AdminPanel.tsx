@@ -20,6 +20,8 @@ import { LyricsBadge, LyricsRow } from './LyricsPreview'
 import { resetSongClock, setSongClock } from './song-clock'
 import { SyncModule } from './SyncModule'
 import { StatsModule } from './StatsModule'
+import { CalendarModule } from './CalendarModule'
+import { SaveSteps, saveTitle, useSaveFlow } from './SaveFlow'
 import { VerseCard } from './VerseCard'
 import { audioFile } from '@/lib/audio-name'
 // vlastite pjesme (preuzimanje, ♪, "bez pjesme") samo uz prekidač — inače pjesme idu preko YouTubea, a admin sređuje tekst
@@ -58,6 +60,7 @@ type View = 'list' | 'cards'
 /** visina telefona desno od liste (računar) */
 const SIDE_H = 560
 /** printer — dugme u zaglavlju i znak modala za štampu */
+const SAVE_ICON = <path d="M20 6 9 17l-5-5" />
 const SYNC_ICON = <path d="M20 11a8 8 0 0 0-14.9-3.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9L20 16M20 20v-4h-4" />
 
 /** stupci — statistika */
@@ -83,6 +86,14 @@ const VIEWS: [View, string, React.ReactNode][] = [
     </g>,
   ],
 ]
+
+/** kalendar — raspored stihova po danima */
+const CALENDAR_ICON = (
+  <>
+    <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+    <path d="M3.5 10h17M8 3v4M16 3v4" />
+  </>
+)
 
 const PRINT_ICON = (
   <>
@@ -113,6 +124,23 @@ function HeadButton({ label, children, ...rest }: { label: string; children: Rea
   )
 }
 
+/** Link u sredini zaglavlja — otvara modal; zlatan dok je modal otvoren. */
+function NavLink({ label, on, children, ...rest }: { label: string; on?: boolean; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className="relative flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-[11px] uppercase tracking-[0.16em] transition-colors hover:bg-white/[0.05] hover:text-white disabled:opacity-40"
+      style={{ color: on ? BRAND.gold : 'rgba(255,255,255,0.55)', background: on ? 'rgba(201,169,110,0.1)' : undefined }}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {children}
+      </svg>
+      {label}
+    </button>
+  )
+}
+
 /**
  * Admin: lista stihova. Svako izvlači svoj stih iz aktivnih (lib/draw.ts),
  * pa nema rasporeda ni kalendara — urednik samo dodaje, uređuje, arhivira
@@ -126,6 +154,7 @@ export function AdminPanel() {
   const [data, setData] = useState<Snapshot | null>(null)
   const [busy, setBusy] = useState(false)
   const [editor, setEditor] = useState<{ verse?: AdminVerse } | null>(null)
+  const saving = useSaveFlow()
   // novi stih — lista iznova (bez filtera, prva strana: novi je na vrhu)
   const [libKey, setLibKey] = useState(0)
   const [archiving, setArchiving] = useState<AdminVerse | null>(null)
@@ -137,6 +166,8 @@ export function AdminPanel() {
   const [syncing, setSyncing] = useState(false)
   // statistika: otvaranja, čuvanja, dijeljenja (bez ličnih podataka)
   const [stats, setStats] = useState(false)
+  // kalendar: stihovi idu redom, a admin može izabrati stih za određeni dan
+  const [calendar, setCalendar] = useState(false)
   const [printCount, setPrintCount] = useState(0)
   // pregled u uređivanju se učita unaprijed, u pozadini — otvori se odmah
   useWarmPreview(data?.verses)
@@ -204,6 +235,15 @@ export function AdminPanel() {
   }
 
   const active = data?.verses.filter((v) => v.active).length ?? 0
+  // Sinhronizacija u zaglavlju samo kad ima šta: pjesma čiji tekst ne prati pjesmu
+  // (ili, uz vlastite pjesme, zvuk koji fale) — a ne sprema se upravo
+  const needSync =
+    Boolean(data && songs.mode && songs.mode !== 'off') &&
+    data!.verses.some((v) => {
+      const i = audioSlug(v.song) ? songs.of(v.song) : null
+      if (!i || i.state === 'loading' || i.lyrics === 'loading') return false
+      return (OWN_AUDIO && i.state !== 'ready') || i.lyrics !== 'synced'
+    })
 
   return (
     <PageShell
@@ -217,24 +257,31 @@ export function AdminPanel() {
           <circle cx="12" cy="12" r="3" />
         </>
       }
-      right={
-        <div className="flex shrink-0 items-center gap-2">
-          {/* tekstovi (i pjesme) koji fale — izabrane, u jednom potezu */}
-          <HeadButton label="Sinhronizacija" onClick={() => setSyncing(true)} disabled={!data || !songs.mode || songs.mode === 'off'} data-sync>
-            {SYNC_ICON}
-          </HeadButton>
-          <HeadButton label="Statistika" onClick={() => setStats(true)} disabled={!data} data-stats-open>
+      nav={
+        <>
+          <NavLink label="Kalendar" on={calendar} onClick={() => setCalendar(true)} disabled={!data} data-calendar-open>
+            {CALENDAR_ICON}
+          </NavLink>
+          <NavLink label="Statistika" on={stats} onClick={() => setStats(true)} disabled={!data} data-stats-open>
             {STATS_ICON}
-          </HeadButton>
+          </NavLink>
           {/* papirići za pult — A4 za štampu na papir u boji */}
-          <HeadButton label="Štampa" onClick={() => setPrinting(true)} disabled={!data} data-print>
+          <NavLink label="Štampa" on={printing} onClick={() => setPrinting(true)} disabled={!data} data-print>
             {PRINT_ICON}
-          </HeadButton>
-          <HeadButton label="Odjava" onClick={logout}>
-            <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
-            <path d="M10 8l-4 4 4 4M6 12h10" />
-          </HeadButton>
-        </div>
+          </NavLink>
+          {/* samo kad nekoj pjesmi nešto fali (tekst ne prati pjesmu) */}
+          {(needSync || syncing) && (
+            <NavLink label="Sinhronizacija" on={syncing} onClick={() => setSyncing(true)} data-sync>
+              {SYNC_ICON}
+            </NavLink>
+          )}
+        </>
+      }
+      right={
+        <HeadButton label="Odjava" onClick={logout}>
+          <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+          <path d="M10 8l-4 4 4 4M6 12h10" />
+        </HeadButton>
       }
     >
       {!data ? (
@@ -268,7 +315,6 @@ export function AdminPanel() {
             songs={songs}
             onEdit={(v) => setEditor({ verse: v })}
             onPreview={(verse, list) => setPreviewing({ verse, list })}
-            onArchive={setArchiving}
             onRestore={(v) => send({ op: 'restore', id: v.id }, 'Stih je vraćen u izvlačenje')}
           />
 
@@ -283,7 +329,20 @@ export function AdminPanel() {
                 icon={EYE_ICON}
                 onClose={() => setPreviewing(null)}
                 actions={
-                  data.writable && previewing.verse.active ? (
+                  data.writable && !previewing.verse.active ? (
+                    <button
+                      type="button"
+                      data-preview-restore
+                      disabled={busy}
+                      onClick={async () => {
+                        if (await send({ op: 'restore', id: previewing.verse.id }, 'Stih je vraćen u izvlačenje')) setPreviewing(null)
+                      }}
+                      className="flex h-9 items-center gap-2 rounded-full border px-4 text-[12px] font-semibold disabled:opacity-40"
+                      style={{ borderColor: `${BRAND.gold}80`, color: BRAND.gold }}
+                    >
+                      Vrati
+                    </button>
+                  ) : data.writable && previewing.verse.active ? (
                     <button
                       type="button"
                       data-preview-edit
@@ -339,6 +398,13 @@ export function AdminPanel() {
             )}
           </AnimatePresence>
           <AnimatePresence>
+            {calendar && (
+              <Sheet key="calendar" wide eyebrow="Stihovi" title="Kalendar" icon={CALENDAR_ICON} onClose={() => setCalendar(false)}>
+                <CalendarModule verses={data.verses} flash={flash} />
+              </Sheet>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
             {stats && (
               <Sheet key="stats" wide eyebrow="Stihovi" title="Statistika" icon={STATS_ICON} onClose={() => setStats(false)}>
                 <StatsModule />
@@ -370,25 +436,37 @@ export function AdminPanel() {
                 }}
                 busy={busy}
                 onClose={() => setEditor(null)}
-                onSave={async (draft, found) => {
+                onArchive={editor.verse?.active && data.writable ? () => setArchiving(editor.verse!) : undefined}
+                onSave={(draft, found) => {
                   if (data.verses.some((v) => v.id !== editor.verse?.id && sameVerse(v, draft)))
                     return flash('Ovaj stih već postoji', true)
-                  const ok = editor.verse
-                    ? await send({ op: 'update', id: editor.verse.id, verse: draft }, 'Stih je sačuvan')
-                    : await send({ op: 'add', verse: draft }, 'Stih je dodan · ulazi u izvlačenje od sutra')
-                  if (!ok) return
-                  setEditor(null)
-                  if (!editor.verse) setLibKey((k) => k + 1)
-                  songs.reload()
-                  if (!draft.youtube.trim()) return
-                  // pjesma se sprema odmah — dok stih uđe u izvlačenje, pušta se bez čekanja;
-                  // preko YouTubea samo tekst nove pjesme
+                  const was = editor.verse
                   const info = songs.of(draft.song)
-                  if (OWN_AUDIO) {
-                    if (info?.state !== 'ready') songs.fetch(draft.song, draft.youtube)
-                    // tekst nađen u formi (produkcija ga ne može spremiti sama), nema ga ili ne prati
-                    // pjesmu — spremi (GitHub), a bez vremena se pjesma presluša
-                  } else if (found || (info?.lyrics !== 'synced' && info?.lyrics !== 'loading')) songs.fetchLyrics(draft.song)
+                  // tekst je već spremljen i prati baš ovaj video — ne traži se iznova
+                  const ready =
+                    info?.lyrics === 'synced' &&
+                    !found &&
+                    data.verses.some((v) => audioSlug(v.song) === audioSlug(draft.song) && youtubeId(v.youtube) === youtubeId(draft.youtube))
+                  saving.start({
+                    song: draft.song,
+                    youtube: draft.youtube,
+                    verse: draft.text,
+                    remote: songs.mode === 'github',
+                    had: info?.lyrics,
+                    ready,
+                    dbOnly: OWN_AUDIO || inDeck() || !songs.mode || songs.mode === 'off',
+                    save: () =>
+                      was
+                        ? send({ op: 'update', id: was.id, verse: draft }, 'Stih je sačuvan')
+                        : send({ op: 'add', verse: draft }, 'Stih je dodan · ulazi u izvlačenje od sutra'),
+                    onSaved: () => {
+                      setEditor(null)
+                      if (!was) setLibKey((k) => k + 1)
+                      songs.reload()
+                      if (OWN_AUDIO && draft.youtube.trim() && info?.state !== 'ready') songs.fetch(draft.song, draft.youtube)
+                    },
+                    onDone: songs.reload,
+                  })
                 }}
               />
             )}
@@ -401,7 +479,10 @@ export function AdminPanel() {
                 busy={busy}
                 onCancel={() => setArchiving(null)}
                 onConfirm={async () => {
-                  if (await send({ op: 'archive', id: archiving.id }, 'Stih je arhiviran')) setArchiving(null)
+                  if (await send({ op: 'archive', id: archiving.id }, 'Stih je arhiviran')) {
+                    setArchiving(null)
+                    setEditor(null)
+                  }
                 }}
               >
                 <p className="text-[15px] leading-snug text-white/90" style={{ fontFamily: 'var(--font-serif), serif' }}>
@@ -415,6 +496,11 @@ export function AdminPanel() {
                   arhive ga možeš vratiti kad god želiš.
                 </p>
               </Confirm>
+            )}
+            {saving.job && saving.shown && (
+              <Sheet key="save" eyebrow={saving.job.song} title={saveTitle(saving.job)} icon={SAVE_ICON} onClose={saving.hide}>
+                <SaveSteps job={saving.job} onClose={saving.hide} />
+              </Sheet>
             )}
           </AnimatePresence>
         </>
@@ -926,7 +1012,6 @@ function Library({
   songs,
   onEdit,
   onPreview,
-  onArchive,
   onRestore,
 }: {
   data: Snapshot
@@ -935,7 +1020,6 @@ function Library({
   onEdit: (v: AdminVerse) => void
   /** pregled u modalu (telefon, tablet) — s listom, da se može listati */
   onPreview: (v: AdminVerse, list: AdminVerse[]) => void
-  onArchive: (v: AdminVerse) => void
   onRestore: (v: AdminVerse) => void
 }) {
   const [q, setQ] = useState('')
@@ -1015,7 +1099,7 @@ function Library({
   ].filter((t) => t.songs > 0)
   // traka tabova albuma: točkić i miš je listaju vodoravno
   const tabsRef = useRef<HTMLDivElement>(null)
-  useStripScroll(tabsRef)
+  const tabsFade = useStripScroll(tabsRef)
   // datum na kartama (kao na karti u sačuvanima) — današnji
   const today = verseDayInTz()
   // "Svi": broj pjesama u aktivnim (ili arhivi)
@@ -1026,7 +1110,7 @@ function Library({
     <div className="wide:flex wide:items-start wide:gap-8">
       <div className="min-w-0 wide:flex-1">
       {/* aktivni / arhiva — jasno, kao dvije kartice, a ne skriven prekidač */}
-      <div className="mb-3 grid grid-cols-2 rounded-full border border-white/10 bg-white/[0.035] p-1 backdrop-blur-xl">
+      <div className="mb-4 grid grid-cols-2 rounded-full border border-white/[0.16] bg-white/[0.035] p-1 backdrop-blur-xl">
         {(
           [
             [false, 'Aktivni', data.verses.length - archivedCount],
@@ -1083,7 +1167,7 @@ function Library({
       </div>
 
       {/* pretraga i prikaz (lista / karte) */}
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-4 flex items-center gap-2">
         <input
           value={q}
           onChange={(e) => {
@@ -1092,11 +1176,11 @@ function Library({
           }}
           placeholder="Traži stih, pjesmu ili album…"
           data-search
-          className="h-11 min-w-0 flex-1 rounded-full border border-white/10 bg-black/30 px-4 text-[13px] text-white outline-none placeholder:text-white/25 focus:border-[#BFA87F]/50"
+          className="h-11 min-w-0 flex-1 rounded-full border border-white/[0.18] bg-black/30 px-4 text-[13px] text-white outline-none placeholder:text-white/25 focus:border-[#BFA87F]/50"
         />
         {/* lista / karte (stih kako izgleda) */}
         {!inDeck() && (
-          <div className="flex h-11 shrink-0 items-center rounded-full border border-white/10 bg-black/30 p-1" role="group" aria-label="Prikaz">
+          <div className="flex h-11 shrink-0 items-center rounded-full border border-white/[0.18] bg-black/30 p-1" role="group" aria-label="Prikaz">
             {VIEWS.map(([k, label, icon]) => (
               <button
                 key={k}
@@ -1118,12 +1202,13 @@ function Library({
         )}
       </div>
 
-      {/* albumi kao tabovi: omot, naziv i broj pjesama — listaju se vodoravno (do ivica,
-          koje se pretope); na računaru i točkićem i povlačenjem mišem */}
+      {/* albumi kao tabovi: omot, naziv i broj pjesama — listaju se vodoravno, u istoj
+          širini kao pretraga (strana na kojoj ima još se pretopi); na računaru i
+          točkićem i povlačenjem mišem */}
       <div
         ref={tabsRef}
-        className="-mx-5 mb-4 overflow-x-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        style={{ maskImage: TABS_FADE, WebkitMaskImage: TABS_FADE }}
+        className="mb-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={{ maskImage: tabsFade, WebkitMaskImage: tabsFade }}
         data-album-tabs
       >
         <div className="flex w-max gap-1.5">
@@ -1143,7 +1228,7 @@ function Library({
                 style={
                   on
                     ? { borderColor: `${BRAND.gold}8c`, background: `${BRAND.gold}1a`, color: '#fff' }
-                    : { borderColor: 'rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.72)' }
+                    : { borderColor: 'rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.03)', color: 'rgba(255,255,255,0.72)' }
                 }
               >
                 {t.id !== null && <AlbumIcon id={t.id} size={30} round />}
@@ -1173,7 +1258,6 @@ function Library({
           data-cards={cards || undefined}
         >
         {cards && shown.map((v) => {
-          const m = MOODS[v.mood]
           const editable = writable && !archived && !busy
           // dodir na kartu: uređivanje; u arhivi (ili dok traje izmjena) — pregled
           const open = () => (editable ? onEdit(v) : onPreview(v, list))
@@ -1193,22 +1277,6 @@ function Library({
                 className="cursor-pointer rounded-[26px] outline-none transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[#BFA87F]/60"
               >
                 <VerseCard verse={v} day={today} />
-              </div>
-              <div className="mt-1.5 flex items-center gap-0.5 pl-1">
-                <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[9.5px] uppercase tracking-[0.14em] text-white/45">
-                  <i className="block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: m.accent, boxShadow: `0 0 6px ${m.accent}` }} />
-                  <span className="truncate">{m.label}</span>
-                </p>
-                {writable &&
-                  (archived ? (
-                    <IconBtn label="Vrati" disabled={busy} onClick={() => onRestore(v)}>
-                      <path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5" />
-                    </IconBtn>
-                  ) : (
-                    <IconBtn label="Arhiviraj" disabled={busy} onClick={() => onArchive(v)}>
-                      <path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4" />
-                    </IconBtn>
-                  ))}
               </div>
             </div>
           )
@@ -1292,11 +1360,7 @@ function Library({
                     >
                       Vrati
                     </button>
-                  ) : (
-                    <IconBtn label="Arhiviraj" disabled={busy} onClick={() => onArchive(v)}>
-                      <path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4" />
-                    </IconBtn>
-                  )}
+                  ) : null}
                 </div>
             </div>
           )
@@ -1425,18 +1489,30 @@ function NavArrow({ dir, disabled, onClick }: { dir: 'l' | 'r'; disabled: boolea
   )
 }
 
-/** ivice trake tabova se pretope — vidi se da ih ima još */
-const TABS_FADE = 'linear-gradient(90deg, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%)'
+/** ivica trake tabova se pretopi samo na strani gdje ih ima još */
+const tabsFadeOf = (l: boolean, r: boolean) =>
+  `linear-gradient(90deg, ${l ? 'transparent 0, #000 28px' : '#000 0'}, ${r ? '#000 calc(100% - 28px), transparent 100%' : '#000 100%'})`
 
 /**
  * Vodoravna traka (tabovi albuma) na računaru: točkić je lista vodoravno dok
  * ima kuda (na kraju trake skrola se stranica), a miš je može i povući —
  * povlačenje nije klik na tab. Prst i trackpad je listaju sami.
  */
-function useStripScroll(ref: React.RefObject<HTMLDivElement | null>) {
+function useStripScroll(ref: React.RefObject<HTMLDivElement | null>): string {
+  const [edge, setEdge] = useState({ l: false, r: false })
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    const look = () => {
+      const max = el.scrollWidth - el.clientWidth
+      const l = el.scrollLeft > 2
+      const r = el.scrollLeft < max - 2
+      setEdge((e) => (e.l === l && e.r === r ? e : { l, r }))
+    }
+    const ro = new ResizeObserver(look)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    el.addEventListener('scroll', look, { passive: true })
     const wheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
       const max = el.scrollWidth - el.clientWidth
@@ -1485,8 +1561,11 @@ function useStripScroll(ref: React.RefObject<HTMLDivElement | null>) {
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
       el.removeEventListener('dragstart', noDrag)
+      el.removeEventListener('scroll', look)
+      ro.disconnect()
     }
   }, [ref])
+  return tabsFadeOf(edge.l, edge.r)
 }
 
 /** Brojevi stranica oko trenutne; -1 je "…". */
@@ -1542,6 +1621,9 @@ function IconBtn({
   )
 }
 
+/** otvorenih Sheet modala — body ne skrola dok je ijedan otvoren */
+let sheetLocks = 0
+
 /**
  * Donji panel admina — isti kao paneli za dijeljenje i sačuvane: zlatna nit
  * gore, ručka, okruglo dugme za zatvaranje, i povlačenje nadolje za zatvaranje
@@ -1582,11 +1664,11 @@ function Sheet({
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', k)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    // više otvorenih (čuvanje preko forme) — skrol se vrati tek kad se zatvori zadnji
+    if (sheetLocks++ === 0) document.body.style.overflow = 'hidden'
     return () => {
       window.removeEventListener('keydown', k)
-      document.body.style.overflow = prev
+      if (--sheetLocks === 0) document.body.style.overflow = ''
     }
   }, [onClose])
   return (
@@ -1695,6 +1777,7 @@ function Editor({
   busy,
   onClose,
   onSave,
+  onArchive,
 }: {
   initial?: AdminVerse
   /** postojeći stihovi — ista pjesma donosi svoj link, album i godinu */
@@ -1713,6 +1796,8 @@ function Editor({
   onClose: () => void
   /** `found`: tekst nađen u formi, a još nije spremljen (produkcija — spremi ga GitHub) */
   onSave: (d: Draft, found: FindResult | null) => void
+  /** arhiviraj stih (samo aktivan, u uređivanju) */
+  onArchive?: () => void
 }) {
   // forma s historijom: nazad / naprijed (dugmad u zaglavlju, ⌘Z / ⇧⌘Z)
   const history = useHistory<Draft>({
@@ -2183,16 +2268,32 @@ function Editor({
         </div>
 
         {/* dok se traži link ili tekst pjesme, stih čeka — da ne ode bez teksta */}
+        <div className="mt-auto flex flex-col gap-2">
         <button
           type="submit"
           disabled={busy || searching}
           data-save
-          className="mt-auto flex h-12 items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold text-black disabled:opacity-50"
+          className="flex h-12 items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold text-black disabled:opacity-50"
           style={{ background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})` }}
         >
           {searching && !busy && <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-black border-t-transparent" aria-hidden />}
           {busy ? 'Čuvam…' : searching ? (linkLook === 'look' ? 'Tražim link…' : 'Tražim tekst…') : initial ? 'Sačuvaj izmjene' : 'Dodaj stih'}
         </button>
+        {onArchive && (
+          <button
+            type="button"
+            onClick={onArchive}
+            disabled={busy}
+            data-archive
+            className="flex h-11 items-center justify-center gap-2 rounded-2xl border border-white/10 text-[13px] text-white/55 transition-colors hover:border-rose-300/30 hover:bg-rose-300/[0.05] hover:text-rose-100 disabled:opacity-40"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4" />
+            </svg>
+            Arhiviraj stih
+          </button>
+        )}
+        </div>
       </form>
       <AnimatePresence>
         {editSong && (

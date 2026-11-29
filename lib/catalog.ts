@@ -12,10 +12,9 @@
  *
  * ── Ko dobije koji stih ────────────────────────────────────────────────
  *
- *   Ovdje se NE odlučuje. Svako izvlači svoj stih na svom uređaju
- *   (lib/draw.ts), iz liste aktivnih stihova koju stranica nosi. Katalog je
- *   samo ta lista: dodaj, uredi, arhiviraj, vrati. Nema rasporeda ni
- *   kalendara — izmjena ulazi u izvlačenje od sljedećeg dana.
+ *   Stihovi idu redom kataloga, a admin za određeni dan može izabrati stih
+ *   (kalendar — lib/schedule.ts). Stih izvlači uređaj (lib/draw.ts) iz liste
+ *   i plana koje stranica nosi. Izmjena kataloga pomjeri krug tek od sutra.
  *
  * Gdje se čuva, po redu:
  *   1. Supabase (`verses` — supabase/schema.sql)

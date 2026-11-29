@@ -35,7 +35,8 @@ export function alignedOf(link: string | undefined, lines: string[], duration = 
 async function align(id: string, rows: string[], duration: number): Promise<SyncedLine[] | null> {
   const tmp = await mkdtemp(path.join(tmpdir(), 'stih-sluh-'))
   try {
-    await ytdlp(['-f', 'bestaudio[ext=m4a]/bestaudio', '--no-playlist', '-q', '-N', '4', '-o', path.join(tmp, 'zvuk.%(ext)s'), watch(id)])
+    // najmanji m4a (Whisperu je dovoljan, a afconvert bez ffmpeg-a čita samo m4a) — brže preuzimanje
+    await ytdlp(['-f', 'ba[ext=m4a][abr<100]/ba[ext=m4a]/ba', '--no-playlist', '-q', '-N', '4', '-o', path.join(tmp, 'zvuk.%(ext)s'), watch(id)])
     const audio = (await readdir(tmp)).find((f) => f.startsWith('zvuk.'))
     if (!audio) return miss(id, 'zvuk se nije preuzeo')
     const list = path.join(tmp, 'redovi.json')
