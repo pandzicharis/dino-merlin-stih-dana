@@ -121,17 +121,30 @@ jobs:
           echo "YTDLP_COOKIES=$f" >> "$GITHUB_ENV"
           # LOGIN_INFO = prijava; bez njega yt-dlp kolačiće i ne smatra prijavom
           grep -q 'LOGIN_INFO' "$f" || fail "YT_COOKIES nisu prijava na YouTube (nema LOGIN_INFO) — u Chrome profilu \"Stih dana\" se prijavi na youtube.com, zatvori ga, pa npm run cookies -- \"Stih dana\""
-          # probni video, s kopijom (yt-dlp u fajl upiše šta mu YouTube vrati)
-          cp "$f" "$RUNNER_TEMP/yt-probe.txt"
-          out=$(yt-dlp -v --cookies "$RUNNER_TEMP/yt-probe.txt" --skip-download --no-playlist -f 'ba/b' --print id "https://www.youtube.com/watch?v=lKgI7Cxm0go" 2>&1) && ok=0 || ok=1
-          echo "$out" | grep -E '^\[debug\] \[(pot|jsc)\]|PO Token|^(ERROR|WARNING)' | grep -v -i cookie | head -20 || true
-          if [ $ok = 0 ]; then
-            echo "YouTube radi (prijava vrijedi)"
-          elif echo "$out" | grep -q 'no longer valid'; then
-            fail "YouTube prijava iz YT_COOKIES više ne vrijedi — u Chrome profilu \"Stih dana\" se prijavi na youtube.com iznova, zatvori ga, pa npm run cookies -- \"Stih dana\""
-          else
-            fail "YouTube odbija GitHub i s prijavom: $(echo "$out" | grep -m1 'ERROR' | cut -c1-240)"
-          fi
+          # probni video, s kopijom (yt-dlp u fajl upiše šta mu YouTube vrati). GitHubove IP
+          # adrese YouTube različito tretira po klijentu — prvi koji prođe važi za cijeli posao
+          # (yt-dlp config); zadnji pokušaj je bez prijave.
+          probe() {
+            cp "$f" "$RUNNER_TEMP/yt-probe.txt"
+            yt-dlp -v "$@" --skip-download --no-playlist -f 'ba/b' --print id "https://www.youtube.com/watch?v=lKgI7Cxm0go" 2>&1
+          }
+          for x in "" "player_client=tv" "player_client=web_safari;fetch_pot=always" "player_client=mweb;fetch_pot=always" "player_client=web_embedded" "-"; do
+            if [ "$x" = - ]; then set -- ; else set -- --cookies "$RUNNER_TEMP/yt-probe.txt" ${x:+--extractor-args "youtube:$x"}; fi
+            if out=$(probe "$@"); then
+              echo "YouTube radi (${x:-osnovno})"
+              if [ -n "$x" ] && [ "$x" != - ]; then
+                mkdir -p ~/.config/yt-dlp
+                echo "--extractor-args \"youtube:$x\"" > ~/.config/yt-dlp/config
+              fi
+              exit 0
+            fi
+            echo "✗ ${x:-osnovno}: $(echo "$out" | grep -m1 'ERROR' | cut -c1-200)"
+            [ -n "$x" ] || echo "$out" | grep -E '^\[youtube\]|^\[debug\] \[youtube\] \[pot\] PO Token Providers' | head -12 || true
+            if echo "$out" | grep -q 'no longer valid'; then
+              fail "YouTube prijava iz YT_COOKIES više ne vrijedi — u Chrome profilu \"Stih dana\" se prijavi na youtube.com iznova, zatvori ga, pa npm run cookies -- \"Stih dana\""
+            fi
+          done
+          fail "YouTube odbija GitHub i s prijavom i PO tokenom, na svim klijentima (IP adresa GitHub servera)"
 
       - name: Preimenuj pjesmu
         if: github.event.action == 'audio-rename'
