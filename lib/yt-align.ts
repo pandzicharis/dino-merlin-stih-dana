@@ -54,7 +54,9 @@ async function align(id: string, rows: string[], duration: number): Promise<Sync
 
 /** Zašto nije išlo — na GitHubu kao upozorenje posla (vidi se i bez prava na log). */
 function miss(id: string, why: string): null {
-  const last = why.trim().split('\n').pop()?.slice(0, 300) ?? ''
+  // istekla prijava (YT_COOKIES) je pravi razlog — ispred "not a bot" koji slijedi
+  const lines = why.trim().split('\n')
+  const last = (lines.find((l) => l.includes('no longer valid')) ?? lines.pop())?.slice(0, 300) ?? ''
   console.log(`${process.env.GITHUB_ACTIONS ? '::warning::' : ''}Preslušavanje ${id}: ${last}`)
   return null
 }

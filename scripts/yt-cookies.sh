@@ -43,6 +43,12 @@ if [ "$n" -eq 0 ]; then
   echo "Nema YouTube kolačića ($browser) — prijavi se na youtube.com u tom profilu pa ponovi."
   exit 1
 fi
+# LOGIN_INFO = prijava (yt-dlp bez njega kolačiće ne smatra prijavom, a YouTube ga
+# obriše kad prijava ne vrijedi) — bez njega GitHub dobije "not a bot"
+if ! grep -q 'LOGIN_INFO' "$tmp"; then
+  echo "Prijava na YouTube u \"$arg\" ne vrijedi. Otvori taj profil, prijavi se na youtube.com iznova, zatvori prozor, pa ponovi."
+  exit 1
+fi
 (head -1 "$tmp"; grep -E '^[^[:space:]]*(youtube|google)\.com' "$tmp") | pbcopy
 echo "✓ Kopirano ($n kolačića). Na GitHubu: Name YT_COOKIES, Secret Cmd+V, Add/Update secret."
 echo "  Ne otvaraj više taj profil — tako kolačići ostaju važeći."

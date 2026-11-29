@@ -79,16 +79,29 @@ jobs:
           key: whisper-small-v2
 
       # YouTube GitHubove servere bez prijave odbije ("Sign in to confirm you're
-      # not a bot") — zato kolačići YouTube naloga, iz tajne YT_COOKIES (DEPLOY.md)
+      # not a bot") — zato kolačići YouTube naloga, iz tajne YT_COOKIES (DEPLOY.md).
+      # Odmah se provjeri da li vrijede: bez YouTubea nema svojih vremena ni pjesama,
+      # pa posao tad padne (admin pokaže "nije uspjelo") umjesto da prođe naprazno.
       - name: YouTube kolačići
         env:
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          NEED: ${{ github.event.action == 'sync' || github.event.action == 'lyrics-sync' || github.event.action == 'audio' || github.event_name == 'workflow_dispatch' }}
         run: |
-          if [ -n "$YT_COOKIES" ]; then
-            printf '%s\n' "$YT_COOKIES" > "$RUNNER_TEMP/yt-cookies.txt"
-            echo "YTDLP_COOKIES=$RUNNER_TEMP/yt-cookies.txt" >> "$GITHUB_ENV"
+          f="$RUNNER_TEMP/yt-cookies.txt"
+          fail() { echo "::error::$1"; [ "$NEED" != true ] || exit 1; exit 0; }
+          [ -n "$YT_COOKIES" ] || fail "Nema tajne YT_COOKIES — npm run cookies -- \"Stih dana\" (DEPLOY.md → Pjesme)"
+          printf '%s\n' "$YT_COOKIES" > "$f"
+          echo "YTDLP_COOKIES=$f" >> "$GITHUB_ENV"
+          # LOGIN_INFO = prijava; bez njega yt-dlp kolačiće i ne smatra prijavom
+          grep -q 'LOGIN_INFO' "$f" || fail "YT_COOKIES nisu prijava na YouTube (nema LOGIN_INFO) — u Chrome profilu \"Stih dana\" se prijavi na youtube.com, zatvori ga, pa npm run cookies -- \"Stih dana\""
+          # probni video, s kopijom (yt-dlp u fajl upiše šta mu YouTube vrati)
+          cp "$f" "$RUNNER_TEMP/yt-probe.txt"
+          if out=$(yt-dlp --cookies "$RUNNER_TEMP/yt-probe.txt" --skip-download --no-playlist -f 'ba/b' --print id "https://www.youtube.com/watch?v=lKgI7Cxm0go" 2>&1); then
+            echo "YouTube radi (prijava vrijedi)"
+          elif echo "$out" | grep -q 'no longer valid'; then
+            fail "YouTube prijava iz YT_COOKIES više ne vrijedi — u Chrome profilu \"Stih dana\" se prijavi na youtube.com iznova, zatvori ga, pa npm run cookies -- \"Stih dana\""
           else
-            echo "::warning::Nema tajne YT_COOKIES — YouTube zna odbiti GitHub (DEPLOY.md → Pjesme)"
+            fail "YouTube odbija GitHub i s prijavom: $(echo "$out" | grep -m1 'ERROR' | cut -c1-240)"
           fi
 
       - name: Preimenuj pjesmu

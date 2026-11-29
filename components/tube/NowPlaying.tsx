@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, type Transition } from 'motion/react'
 import { albumOf, softOf, thumbOf } from '@/data/albums'
 import { MOODS } from '@/data/moods'
@@ -25,16 +25,16 @@ import { LyricsView, useTubeLyrics } from './TubeLyrics'
  *
  *   zaglavlje  kao na ostalim ladicama — "Stih · <stih u jednom redu>", zatvori
  *   video      YouTube plejer
- *   pjesma     red kao u plejeru sačuvanih na developu: omot, "Trenutno" sa
- *              znakom muzike, pjesma u boji stiha, album — poravnat s videom
+ *   pjesma     red kao u plejeru sačuvanih na developu: omot, pjesma u boji
+ *              stiha, album — poravnat s videom, uvijek isti
  *   kontrole   kao u plejeru sačuvanih: traka napretka s vremenom, pa nasumično,
  *              nazad, pusti, sljedeća, ponovi (Transport.tsx `TubeControls`)
  *   tekst      harmonika, zatvorena: otvorena raširi ladicu do vrha i tekst
  *              prati pjesmu (TubeLyrics.tsx)
  *   podnožje   znakovi platformi (Listen.tsx); uz otvoren tekst sklonjeni
  *
- * Otvoren tekst: red pjesme ostaje, sažet (manji omot, bez "Trenutno"),
- * podnožje se skloni — tekst dobije ekran, a pjesma se i dalje zna.
+ * Otvoren tekst: red pjesme ostaje isti, podnožje se skloni — tekst dobije
+ * ekran, a pjesma se i dalje zna.
  *
  * Ladica je visoka koliko joj treba (`onHeight` — visina koju traži):
  * zatvoren tekst — sadržaj, otvoren — do vrha ekrana. Visina klizi
@@ -84,8 +84,6 @@ export function NowPlaying({
     setOpen(!open)
   }
   const wide = shown && has
-  // otvoren tekst: red pjesme se sažme (manji omot, bez "Trenutno"), podnožje se skloni
-  const lean = open && has
   const playing = tube.status === 'playing'
   const m = MOODS[verse.mood]
   const cover = albumOf(verse.album)?.cover
@@ -192,10 +190,10 @@ export function NowPlaying({
           </div>
         </div>
 
-        {/* pjesma — kao u plejeru sačuvanih, poravnata s videom (otvoren tekst: sažeta) */}
-        <div className={`flex shrink-0 items-center gap-2.5 px-[10px] transition-[padding] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${lean ? 'pt-4' : 'pt-6'}`}>
+        {/* pjesma — kao u plejeru sačuvanih, poravnata s videom; uvijek ista, i uz otvoren tekst */}
+        <div className="flex shrink-0 items-center gap-2.5 px-[10px] pt-6">
           <span
-            className={`block shrink-0 rounded-[10px] bg-cover bg-center transition-[width,height] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${lean ? 'h-[42px] w-[42px]' : 'h-[58px] w-[58px]'}`}
+            className="block h-[58px] w-[58px] shrink-0 rounded-[10px] bg-cover bg-center"
             style={{
               backgroundImage: `url(${cover ? (thumbOf(cover) ?? cover) : '/icons/icon-192.png?v=2'})`,
               backgroundColor: m.gradient[1],
@@ -204,18 +202,6 @@ export function NowPlaying({
             aria-hidden
           />
           <div className="min-w-0 flex-1">
-            {/* trenutno slušaš — trake titraju dok svira (stoje kad je pauza); uz
-                otvoren tekst sklopljeno (traka teksta ima isti znak) */}
-            <div className="grid" style={fold(lean)} inert={lean}>
-              <div className="min-h-0 overflow-hidden">
-                <div className="mb-1.5 flex items-center gap-1.5">
-                  <EqBars accent={m.accent} on={playing} h={9} />
-                  <span className="whitespace-nowrap text-[8.5px] font-medium uppercase tracking-[0.26em]" style={{ color: m.accent }}>
-                    {tube.status === 'paused' ? 'Pauzirano' : 'Trenutno'}
-                  </span>
-                </div>
-              </div>
-            </div>
             <p className="truncate text-[12.5px] font-semibold uppercase leading-tight tracking-[0.18em]" style={{ color: m.accent }}>
               {verse.song}
             </p>
@@ -315,19 +301,6 @@ export function NowPlaying({
       </div>
     </div>
   )
-}
-
-/**
- * Sklapanje dijela ladice (otvoren tekst): visina na nulu u istom potezu kao
- * podnožje; sadržaj se pretopi brže dok se sklapa, a pri vraćanju tek kad se
- * mjesto otvori.
- */
-function fold(gone: boolean): CSSProperties {
-  return {
-    gridTemplateRows: gone ? '0fr' : '1fr',
-    opacity: gone ? 0 : 1,
-    transition: `grid-template-rows 0.5s cubic-bezier(0.4, 0, 0.2, 1), opacity ${gone ? '0.22s ease-out' : '0.32s ease-out 0.16s'}`,
-  }
 }
 
 /** visina ladice do vrha ekrana (ispod izreza); na širokom ekranu panel na sredini */

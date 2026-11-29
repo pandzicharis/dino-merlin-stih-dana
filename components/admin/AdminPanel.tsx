@@ -1932,7 +1932,7 @@ function Editor({
         <AnimatePresence initial={false}>
           {d.text.replace(/\s+/g, '').length >= 6 && (
             <motion.div key="designer" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-              <VerseDesigner value={d.font} text={d.text} mood={d.mood} cover={album?.cover} onChange={(font) => setD({ ...d, font }, 'font')} />
+              <VerseDesigner value={d.font} text={d.text} mood={d.mood} onChange={(font) => setD({ ...d, font }, 'font')} />
             </motion.div>
           )}
         </AnimatePresence>
