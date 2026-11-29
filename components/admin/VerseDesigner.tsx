@@ -1,13 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { BRAND } from '@/lib/brand'
 import { MOODS, type Mood } from '@/data/moods'
-import { VERSE_FONTS, lookCss, normalize, parseFont, stringifyFont, styleCss, styleOf, verseWords, type VerseFont, type VerseLook, type WordStyle } from '@/lib/fonts'
+import { VERSE_FONTS, normalize, stringifyFont, styleCss, verseWords, type VerseFont, type VerseLook, type WordStyle } from '@/lib/fonts'
 
 /**
- * Stil stiha u tri izbora: dizajn (kartice — fontovi, veličine, razmak), boje
- * (gotove kombinacije slova i naglaska) i slova (kurziv, podebljano). Dizajn se
+ * Stil stiha u dva izbora: dizajn (pločice kao za font — riječ u fontu stila) i boje
+ * (gotove kombinacije slova i naglaska). Dizajn se
  * složi sam za ovaj stih: jedan red ima jedan stil za cijeli red, a u više
  * redova jedan red je naglašen (zadnji, ili prvi kod naslovnih).
  *
@@ -20,7 +20,7 @@ type Part = { font: VerseFont; bold?: true; italic?: true; upper?: true; size?: 
 type Preset = {
   id: string
   label: string
-  /** ostali redovi — kurziv i podebljano bira korisnik */
+  /** ostali redovi */
   main: Part
   /** naglašeni red */
   hi: Part
@@ -75,11 +75,11 @@ const COLORS: Colors[] = [
   { id: 'bijela', label: 'Bijela', text: 'ffffff', accent: 'ffffff' },
 ]
 
-/** Izbor: dizajn, boje, kurziv, podebljano. */
-type Pick = { p: string; c: string; i: boolean; b: boolean }
-const BASE: Pick = { p: PRESETS[0].id, c: COLORS[0].id, i: false, b: false }
+/** Izbor: dizajn i boje. */
+type Pick = { p: string; c: string }
+const BASE: Pick = { p: PRESETS[0].id, c: COLORS[0].id }
 
-/** Zapis stila za ovaj stih — jedan red: jedan stil; više redova: naglašen red (uz svoj naglasak i kurziv/podebljano). */
+/** Zapis stila za ovaj stih — jedan red: jedan stil; više redova: naglašen red (uz svoj naglasak). */
 function build(k: Pick, rows: string[][]): string {
   const p = PRESETS.find((x) => x.id === k.p) ?? PRESETS[0]
   const c = COLORS.find((x) => x.id === k.c) ?? COLORS[0]
@@ -87,13 +87,11 @@ function build(k: Pick, rows: string[][]): string {
     normalize({
       ...x,
       ...(size ? {} : { size: undefined }),
-      italic: x.italic || k.i,
-      bold: (x.bold || k.b) && VERSE_FONTS[x.font].bold,
+      bold: x.bold && VERSE_FONTS[x.font].bold,
       ...(accent ? (c.accent ? { color: c.accent } : { accent: true }) : c.text ? { color: c.text } : {}),
     })
   const look = p.look ?? {}
-  // jedan red: kurziv i podebljano samo po izboru
-  if (rows.length <= 1) return stringifyFont({ main: ws({ ...(p.one ?? p.hi), italic: undefined, bold: undefined }, false), words: {}, look }) ?? ''
+  if (rows.length <= 1) return stringifyFont({ main: ws(p.one ?? p.hi, false), words: {}, look }) ?? ''
   const hi = ws(p.hi)
   const li = p.first ? 0 : rows.length - 1
   const at = rows.slice(0, li).reduce((n, r) => n + r.length, 0)
@@ -102,17 +100,15 @@ function build(k: Pick, rows: string[][]): string {
   return stringifyFont({ main: ws(p.main), words, look }) ?? ''
 }
 
-/** Svi zapisi za ovaj stih → izbor (prvi ima prednost: bez kurziva i podebljanog). */
+/** Svi zapisi za ovaj stih → izbor (prvi ima prednost). */
 function table(rows: string[][]): Map<string, Pick> {
   const t = new Map<string, Pick>()
   for (const p of PRESETS)
-    for (const c of COLORS)
-      for (const i of [false, true])
-        for (const b of [false, true]) {
-          const k = { p: p.id, c: c.id, i, b }
-          const f = build(k, rows)
-          if (!t.has(f)) t.set(f, k)
-        }
+    for (const c of COLORS) {
+      const k = { p: p.id, c: c.id }
+      const f = build(k, rows)
+      if (!t.has(f)) t.set(f, k)
+    }
   return t
 }
 
@@ -133,9 +129,7 @@ export function VerseDesigner({
   const known = useMemo(() => table(rows), [rows])
   const cur = known.get(value) ?? null
   const base = cur ?? BASE
-  const now = build(base, rows)
   const pick = (x: Partial<Pick>) => onChange(build({ ...base, ...x }, rows))
-  const can = (x: Partial<Pick>) => build({ ...base, ...x }, rows) !== now
 
   // promijeni se tekst stiha — isti izbor se složi za nove redove (naglašen red ostaje svoj)
   const prev = useRef({ rows, pick: cur })
@@ -145,7 +139,17 @@ export function VerseDesigner({
     if (was.rows !== rows && was.pick && !known.has(value) && build(was.pick, was.rows) === value) onChange(build(was.pick, rows))
   })
 
-  const bg = `linear-gradient(160deg, ${m.gradient[0]}, ${m.gradient[1]} 60%, ${m.gradient[2]})`
+  // uzorak na pločicama: prva riječ stiha (kratka), inače "Aa"
+  const first = rows.flat()[0]?.replace(/[.,!?…:;]+$/, '')
+  const sample = first && first.length <= 9 ? first : 'Aa'
+  // riječ u stilu naglašenog reda, u izabranim bojama
+  const c = COLORS.find((x) => x.id === base.c) ?? COLORS[0]
+  const face = ({ accent, ...x }: Part): CSSProperties => ({
+    fontFamily: 'var(--font-serif), ui-serif, Georgia, serif',
+    fontVariationSettings: "'wght' 400, 'opsz' 144, 'SOFT' 30, 'WONK' 0",
+    ...styleCss(normalize({ ...x, size: undefined, bold: x.bold && VERSE_FONTS[x.font].bold })),
+    color: accent ? (c.accent ? `#${c.accent}` : m.accent) : c.text ? `#${c.text}` : m.text,
+  })
   const head = 'text-[10.5px] font-semibold uppercase tracking-[0.18em]'
 
   return (
@@ -164,8 +168,8 @@ export function VerseDesigner({
         </button>
       </div>
 
-      {/* dizajni — uzorci s izabranim bojama i slovima */}
-      <div className="grid max-h-[288px] grid-cols-3 gap-1.5 overflow-y-auto px-2 pb-2.5 sm:grid-cols-4 [scrollbar-width:thin]">
+      {/* dizajni — pločice kao za font: riječ u fontu naglašenog reda, s izabranim bojama i slovima */}
+      <div className="grid grid-cols-3 gap-1 px-2 pb-2.5 sm:grid-cols-4">
         {PRESETS.map((p) => {
           const on = cur?.p === p.id
           return (
@@ -175,14 +179,17 @@ export function VerseDesigner({
               data-edit-preset={p.id}
               onClick={() => pick({ p: p.id })}
               aria-pressed={on}
-              aria-label={p.label}
-              className="group flex flex-col gap-1 rounded-[11px] border p-[3px] text-left transition-colors"
-              style={{ borderColor: on ? BRAND.gold : 'rgba(255,255,255,0.07)', background: on ? `${BRAND.gold}1a` : 'transparent' }}
+              title={p.label}
+              className="flex h-[52px] min-w-0 flex-col items-center overflow-hidden rounded-lg border px-1.5 pb-1 pt-0.5 transition-colors"
+              style={{
+                borderColor: on ? BRAND.gold : 'rgba(255,255,255,0.08)',
+                background: on ? `${BRAND.gold}26` : 'rgba(0,0,0,0.3)',
+              }}
             >
-              <span className="relative block aspect-[4/3] w-full overflow-hidden rounded-[8px] [container-type:inline-size]" style={{ background: bg }}>
-                <Sample text={rows} font={build({ ...base, p: p.id }, rows)} color={m.text} accent={m.accent} />
-              </span>
-              <span className={`truncate px-1 pb-0.5 text-[10.5px] ${on ? 'text-white' : 'text-white/55 group-hover:text-white/85'}`}>{p.label}</span>
+              <Fit k={`${p.id}-${base.c}`} style={{ ...face(p.hi), ...(p.look?.case === 'upper' ? { textTransform: 'uppercase' } : {}), paddingInline: undefined }}>
+                {sample}
+              </Fit>
+              <span className={`text-[8.5px] uppercase tracking-[0.1em] ${on ? 'text-white' : 'text-white/40'}`}>{p.label}</span>
             </button>
           )
         })}
@@ -221,70 +228,63 @@ export function VerseDesigner({
         </div>
       </div>
 
-      {/* slova — kurziv i podebljano (gdje font to ima) */}
-      <div className="flex items-center gap-2 border-t border-white/[0.06] px-3 py-2.5">
-        <span className={`flex-1 ${head}`} style={{ color: BRAND.gold }}>
-          Slova
-        </span>
-        <Toggle on={base.i} can={base.i || can({ i: true })} label="Kurziv" onClick={() => pick({ i: !base.i })}>
-          <span style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic' }}>I</span>
-        </Toggle>
-        <Toggle on={base.b} can={base.b || can({ b: true })} label="Podebljano" onClick={() => pick({ b: !base.b })}>
-          <span style={{ fontWeight: 800 }}>B</span>
-        </Toggle>
-      </div>
     </div>
   )
 }
 
-function Toggle({ on, can, label, onClick, children }: { on: boolean; can: boolean; label: string; onClick: () => void; children: ReactNode }) {
+/**
+ * Riječ najveća koja stane u svoj okvir — po stvarnom obrisu slova (canvas
+ * measureText), ne po kutiji fonta: i pisana slova s dugim potezima stanu, a
+ * kratka riječ ispuni okvir. Obris se i centrira. Iznova kad se font učita.
+ */
+function Fit({ k, style, children }: { k: string; style: CSSProperties; children: string }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const txt = useRef<HTMLSpanElement>(null)
+  const [fit, setFit] = useState<{ size: number; dx: number; dy: number } | null>(null)
+  useLayoutEffect(() => {
+    const b = box.current
+    const t = txt.current
+    const ctx = document.createElement('canvas').getContext('2d')
+    if (!b || !t || !ctx) return
+    const run = () => {
+      const cs = getComputedStyle(t)
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} 100px ${cs.fontFamily}`
+      const m = ctx.measureText(cs.textTransform === 'uppercase' ? children.toUpperCase() : children)
+      const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight
+      const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent
+      if (!w || !h || !b.clientWidth) return
+      const z = Math.min((b.clientWidth * 0.9) / w, (b.clientHeight * 0.84) / h)
+      // red visine 1em: osnovna linija je gdje je browser stavi, pa se obris pomjeri na sredinu
+      const base = (100 - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent
+      const dy = 50 - base - (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2
+      const dx = m.width / 2 - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2
+      setFit({ size: Math.floor(z * 1000) / 10, dx: dx * z, dy: dy * z })
+    }
+    run()
+    const ro = new ResizeObserver(run)
+    ro.observe(b)
+    document.fonts?.addEventListener('loadingdone', run)
+    void document.fonts?.ready.then(run)
+    return () => {
+      ro.disconnect()
+      document.fonts?.removeEventListener('loadingdone', run)
+    }
+  }, [k, children])
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={!can}
-      aria-pressed={on}
-      data-edit-toggle={label}
-      className="flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11.5px] transition-colors disabled:opacity-30"
-      style={{ borderColor: on ? BRAND.gold : 'rgba(255,255,255,0.1)', background: on ? `${BRAND.gold}1f` : 'transparent', color: on ? '#fff' : 'rgba(255,255,255,0.6)' }}
-    >
-      <span className="text-[14px] leading-none" style={{ color: on ? BRAND.gold : undefined }}>
+    <span ref={box} className="flex min-h-0 w-full flex-1 items-center justify-center">
+      <span
+        ref={txt}
+        className="inline-block whitespace-nowrap"
+        style={{
+          ...style,
+          lineHeight: 1,
+          fontSize: fit ? `${fit.size}px` : undefined,
+          transform: fit ? `translate(${fit.dx.toFixed(1)}px, ${fit.dy.toFixed(1)}px)` : undefined,
+          visibility: fit ? undefined : 'hidden',
+        }}
+      >
         {children}
       </span>
-      {label}
-    </button>
-  )
-}
-
-/** Stih u malom — isti fontovi i boje kao na ekranu, svaki red u jednom redu. */
-function Sample({ text, font, color, accent }: { text: string[][]; font: string; color: string; accent: string }) {
-  const map = parseFont(font)
-  const rows = text.length ? text : [['Stih']]
-  const longest = Math.max(...rows.map((r) => r.join(' ').length), 4)
-  const scale = (map.look.size ?? 100) / 100
-  const style: CSSProperties = {
-    ...lookCss(map.look, accent),
-    color,
-    width: '100%',
-    fontSize: `min(${(13 * scale).toFixed(1)}px, ${((150 / longest) * scale).toFixed(2)}cqw)`,
-    textShadow: '0 1px 8px rgba(0,0,0,0.45)',
-  }
-  let n = 0
-  return (
-    <span className="verse absolute inset-0 flex flex-col items-center justify-center px-1.5" style={style}>
-      {rows.slice(0, 4).map((r, li) => (
-        <span key={li} className="block max-w-full overflow-hidden whitespace-nowrap">
-          {r.map((w, j) => {
-            const i = n++
-            return (
-              <span key={j}>
-                <span style={styleCss(styleOf(map, i))}>{w}</span>
-                {j < r.length - 1 ? ' ' : ''}
-              </span>
-            )
-          })}
-        </span>
-      ))}
     </span>
   )
 }
