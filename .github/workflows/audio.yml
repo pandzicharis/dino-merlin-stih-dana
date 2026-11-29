@@ -64,7 +64,8 @@ jobs:
 
       - name: Whisper
         if: github.event.action == 'lyrics-sync' || github.event.action == 'sync' || (vars.FF_OWN_AUDIO == '1' && (github.event.action == 'audio' || github.event_name == 'workflow_dispatch'))
-        run: python -m pip install --quiet stable-ts
+        # packaging: silero VAD (torch hub) ga uvozi, a stable-ts ga ne povuče
+        run: python -m pip install --quiet stable-ts packaging
 
       # YouTube GitHubove servere bez prijave odbije ("Sign in to confirm you're
       # not a bot") — zato kolačići YouTube naloga, iz tajne YT_COOKIES (DEPLOY.md)

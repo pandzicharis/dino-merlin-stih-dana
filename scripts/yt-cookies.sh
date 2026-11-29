@@ -35,8 +35,10 @@ tmpdir="$(mktemp -d -t yt-cookies)"
 tmp="$tmpdir/cookies.txt"
 trap 'rm -rf "$tmpdir"' EXIT
 yt-dlp --quiet --no-warnings --cookies-from-browser "$browser" --cookies "$tmp" \
-  --skip-download "https://www.youtube.com/watch?v=lKgI7Cxm0go" >/dev/null
-n=$(grep -cE '^[^[:space:]]*(youtube|google)\.com' "$tmp" || true)
+  --skip-download --ignore-no-formats-error "https://www.youtube.com/watch?v=lKgI7Cxm0go" >/dev/null 2>&1 || true
+# treba samo fajl s kolačićima — greška oko formata videa ne smeta
+n=$(grep -cE '^[^[:space:]]*(youtube|google)\.com' "$tmp" 2>/dev/null || true)
+n=${n:-0}
 if [ "$n" -eq 0 ]; then
   echo "Nema YouTube kolačića ($browser) — prijavi se na youtube.com u tom profilu pa ponovi."
   exit 1
