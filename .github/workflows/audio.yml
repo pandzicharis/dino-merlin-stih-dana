@@ -67,6 +67,8 @@ jobs:
           echo "$HOME/venv/bin" >> "$GITHUB_PATH"
           ~/venv/bin/python -m pip install --quiet --upgrade "yt-dlp[default]"
           ~/venv/bin/python -m pip install --quiet stable-ts packaging
+          # plugin: yt-dlp traži PO token od servera ispod (127.0.0.1:4416)
+          ~/venv/bin/python -m pip install --quiet "bgutil-ytdlp-pot-provider==2.0.2"
 
       # Whisper modeli ostaju u kešu
       - name: Whisper modeli (keš)
@@ -77,6 +79,31 @@ jobs:
             ~/.cache/whisper
             ~/.cache/torch/hub
           key: whisper-small-v2
+
+      # YouTube GitHub i s prijavom zna odbiti ("not a bot") dok ne dobije PO token —
+      # dokaz da je zahtjev iz pravog preglednika. Daje ga bgutil server; yt-dlp ga
+      # sam nađe (plugin iz Python paketa). Izgrađen server ostaje u kešu.
+      - name: PO token (keš)
+        uses: actions/cache@v4
+        with:
+          path: ~/bgutil
+          key: bgutil-2.0.2-${{ runner.os }}-${{ runner.arch }}-node22
+
+      - name: PO token
+        run: |
+          d=~/bgutil/server
+          if [ ! -f "$d/build/main.js" ]; then
+            rm -rf ~/bgutil
+            git clone --quiet --depth 1 --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git ~/bgutil
+            (cd "$d" && npm ci --silent --no-audit --no-fund && npx tsc)
+          fi
+          (cd "$d" && nohup node build/main.js > "$RUNNER_TEMP/pot.log" 2>&1 &)
+          for i in $(seq 30); do
+            curl -sf http://127.0.0.1:4416/ping > /dev/null && { echo "PO token server radi"; exit 0; }
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/pot.log"
+          echo "::warning::PO token server se nije pokrenuo"
 
       # YouTube GitHubove servere bez prijave odbije ("Sign in to confirm you're
       # not a bot") — zato kolačići YouTube naloga, iz tajne YT_COOKIES (DEPLOY.md).
@@ -96,7 +123,9 @@ jobs:
           grep -q 'LOGIN_INFO' "$f" || fail "YT_COOKIES nisu prijava na YouTube (nema LOGIN_INFO) — u Chrome profilu \"Stih dana\" se prijavi na youtube.com, zatvori ga, pa npm run cookies -- \"Stih dana\""
           # probni video, s kopijom (yt-dlp u fajl upiše šta mu YouTube vrati)
           cp "$f" "$RUNNER_TEMP/yt-probe.txt"
-          if out=$(yt-dlp --cookies "$RUNNER_TEMP/yt-probe.txt" --skip-download --no-playlist -f 'ba/b' --print id "https://www.youtube.com/watch?v=lKgI7Cxm0go" 2>&1); then
+          out=$(yt-dlp -v --cookies "$RUNNER_TEMP/yt-probe.txt" --skip-download --no-playlist -f 'ba/b' --print id "https://www.youtube.com/watch?v=lKgI7Cxm0go" 2>&1) && ok=0 || ok=1
+          echo "$out" | grep -E '^\[debug\] \[(pot|jsc)\]|PO Token|^(ERROR|WARNING)' | grep -v -i cookie | head -20 || true
+          if [ $ok = 0 ]; then
             echo "YouTube radi (prijava vrijedi)"
           elif echo "$out" | grep -q 'no longer valid'; then
             fail "YouTube prijava iz YT_COOKIES više ne vrijedi — u Chrome profilu \"Stih dana\" se prijavi na youtube.com iznova, zatvori ga, pa npm run cookies -- \"Stih dana\""
