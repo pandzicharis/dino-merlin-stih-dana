@@ -19,8 +19,9 @@ const RED = '#E6A4A4'
  * pjesmu, filter "Tekst ne prati", izbor pjesama i jedno dugme — za izabrane
  * se tekst traži iznova (LRCLIB, vremena redova po YouTube videu). Uz vlastite
  * pjesme (lib/flags.ts) još i stanje zvuka, filter "Bez muzike" i preuzimanje
- * zvuka koji fali. Rezultat svake pjesme se vidi odmah u njenom redu:
- * lokalno dok posao ide, na produkciji provjera teksta odmah, a spremi GitHub.
+ * zvuka koji fali. Tekst se traži, a kad vremena nema nigdje, pjesma se
+ * presluša. Rezultat svake pjesme se vidi u njenom redu kad posao završi —
+ * lokalno u pozadini, na produkciji GitHub (loader vrti do njegove potvrde).
  */
 export function SyncModule({
   verses,
@@ -66,18 +67,35 @@ export function SyncModule({
   const shown = lacking.filter((v) => (!noAudio || !hasAudio(v)) && (!noSync || !synced(v)))
   const allOn = shown.length > 0 && shown.every((v) => sel.has(audioSlug(v.song)))
 
-  // lokalno: napredak dok posao ide
+  // napredak dok posao ide: lokalno posao u pozadini, na produkciji GitHub posao
+  // (pokrenut u `since`) — loader vrti dok ne stigne potvrda, uspjelo ili ne
   const poll = useRef(0)
   useEffect(() => () => clearTimeout(poll.current), [])
-  const follow = () => {
+  const finish = (bad?: string) => {
+    setRunning(false)
+    onDone()
+    if (bad) flash(bad, true)
+  }
+  const follow = (since?: number, names: string[] = []) => {
     poll.current = window.setTimeout(async () => {
-      const r = await fetch('/api/admin/sync', { cache: 'no-store' }).catch(() => null)
-      const b = (await r?.json().catch(() => null)) as { running?: boolean; items?: Item[] } | null
+      const q = since ? `?since=${since}${names.map((n) => `&songs=${encodeURIComponent(n)}`).join('')}` : ''
+      const r = await fetch(`/api/admin/sync${q}`, { cache: 'no-store' }).catch(() => null)
+      const b = (await r?.json().catch(() => null)) as { running?: boolean; job?: 'wait' | 'run' | 'ok' | 'fail'; items?: Item[] } | null
       if (b?.items) setItems(b.items)
-      if (b?.running) return follow()
-      setRunning(false)
-      onDone()
-    }, 1200)
+      if (!since) return b?.running ? follow() : finish()
+      const age = Date.now() - since
+      if (b?.job === 'ok') {
+        setNote('Spremljeno — u aplikaciji uz sljedeću objavu (~3 min).')
+        return finish()
+      }
+      if (b?.job === 'fail') return finish('Sinhronizacija nije uspjela')
+      // GitHub posao krene za par sekundi i traje najviše 30 min
+      if ((b?.job !== 'run' && age > 3 * 60_000) || age > 35 * 60_000) {
+        setItems((xs) => xs.map((i) => ({ ...i, lyrics: 'fail' })))
+        return finish('GitHub se ne javlja')
+      }
+      follow(since, names)
+    }, since ? 5000 : 1200)
   }
 
   const run = async () => {
@@ -91,18 +109,16 @@ export function SyncModule({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ songs: names }),
     }).catch(() => null)
-    const b = (await r?.json().catch(() => null)) as { state?: string; items?: Item[]; note?: string; error?: string } | null
+    const b = (await r?.json().catch(() => null)) as { state?: string; at?: number; error?: string } | null
     if (!r?.ok || !b) {
       setRunning(false)
       setItems([])
       return flash(b?.error ?? 'Sinhronizacija se nije mogla pokrenuti', true)
     }
     if (b.state === 'started') return follow()
-    // produkcija: tekst provjeren odmah, sprema GitHub
-    setItems(b.items ?? [])
-    setNote(b.note ?? null)
-    setRunning(false)
-    onDone()
+    // produkcija: GitHub traži tekst i vremena (i presluša pjesmu) pa spremi
+    setItems(names.map((song) => ({ song, audio: 'ok', lyrics: 'run' })))
+    follow(b.at ?? Date.now(), names)
   }
 
   const done = items.filter((i) => i.lyrics !== 'wait' && i.lyrics !== 'run').length

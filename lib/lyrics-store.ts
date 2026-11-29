@@ -32,8 +32,9 @@ export type StoredLyrics = { title: string; lines: string[]; url?: string; synce
  * `verse` stih iz kataloga — po njemu se pjesma nađe kad je po nazivu nema, a
  * zapis pod drugim nazivom se prepozna po redovima. `listen`: kad vremena nema
  * nigdje, presluša se pjesma (lib/yt-align.ts) — traje minut-dva, samo u pozadini.
+ * `lines`: već spremljen tekst — uz njega se sluša kad ga sajt nema.
  */
-export type LyricsHint = { youtube?: string; verse?: string; listen?: boolean }
+export type LyricsHint = { youtube?: string; verse?: string; listen?: boolean; lines?: string[] }
 
 const FILE = path.join(process.cwd(), 'data', 'lyrics.json')
 
@@ -87,7 +88,9 @@ export async function fetchLyrics(
   const lrc = await lrcOf(song, duration, fresh, { titles: page ? [page.title, ...altTitles(page.title)] : [], album: page?.album, lines: ours }).catch(() => null)
   step({ key: 'lrclib', state: !lrc ? 'fail' : lrc.synced ? 'ok' : 'none' })
   // vremena s titla videa — kad ih LRCLIB nema; titl se provjeri po tekstu pjesme
-  const check = page?.lines.length ? page.lines : lrc?.plain?.length ? lrc.plain : verse
+  // tekst pjesme: sa sajta, pa već spremljen, pa LRCLIB
+  const text = page?.lines.length ? page.lines : hint.lines?.some(Boolean) ? hint.lines : (lrc?.plain ?? [])
+  const check = text.length ? text : verse
   let synced = lrc?.synced ?? null
   if (!synced && hint.youtube) {
     if (process.env.VERCEL) step({ key: 'captions', state: 'skip' })
@@ -97,12 +100,12 @@ export async function fetchLyrics(
       step({ key: 'captions', state: synced ? 'ok' : 'none' })
     }
   }
-  // zadnje: pjesma se presluša i naš tekst uskladi sa zvukom (samo tekst sa sajta — tačne riječi)
-  if (!synced && hint.youtube && page?.lines.length) {
+  // zadnje: pjesma se presluša i naš tekst uskladi sa zvukom
+  if (!synced && hint.youtube && text.length) {
     if (!hint.listen) step({ key: 'listen', state: 'skip' })
     else {
       step({ key: 'listen', state: 'run' })
-      synced = await alignedOf(hint.youtube, page.lines, duration)
+      synced = await alignedOf(hint.youtube, text, duration)
       step({ key: 'listen', state: synced ? 'ok' : 'none' })
     }
   }
@@ -110,7 +113,7 @@ export async function fetchLyrics(
   if (page === undefined && !synced && !lrc?.plain?.length) return null
   return {
     title: page?.title ?? song,
-    lines: page?.lines.length ? page.lines : (lrc?.plain ?? []),
+    lines: text,
     ...(page ? { url: page.url } : {}),
     ...(synced ? { synced, ...(duration ? { duration: Math.round(duration * 10) / 10 } : {}) } : {}),
   }
@@ -172,7 +175,7 @@ export function keepLyrics(file: string, l: StoredLyrics): Promise<void> {
 export async function storeLyrics(file: string, song: string, duration: number, fresh = false, hint: LyricsHint = {}): Promise<boolean> {
   pending.add(file)
   try {
-    const l = await fetchLyrics(song, duration, fresh, { listen: true, ...hint })
+    const l = await fetchLyrics(song, duration, fresh, { listen: true, lines: (await readLyrics())[file]?.lines, ...hint })
     if (!l) return false
     await keepLyrics(file, l)
     return true

@@ -3,32 +3,61 @@ import { isAdmin } from '@/lib/admin-auth'
 import { readCatalog } from '@/lib/catalog'
 import { CAN_FETCH } from '@/lib/audio-files'
 import { audioFile } from '@/lib/audio-name'
-import { OWN_AUDIO } from '@/lib/flags'
-import { fetchLyrics } from '@/lib/lyrics-store'
-import { lyricsDuration } from '@/lib/yt-duration'
+import type { StoredLyrics } from '@/lib/lyrics-store'
 import { startSync, syncState, type SyncItem } from '@/lib/song-sync'
-import { GITHUB_TOKEN, dispatchAudio } from '@/lib/github'
+import { GITHUB_TOKEN, dispatchAudio, gh } from '@/lib/github'
 import { audioSlug } from '@/lib/text'
-import DURATIONS from '@/data/audio.json'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-// provjera tekstova na produkciji ide pjesma po pjesma (LRCLIB)
-export const maxDuration = 60
 
 const denied = () => NextResponse.json({ error: 'Niste prijavljeni.' }, { status: 401 })
 
-/** Napredak sinhronizacije (lokalno) — rezultat svake pjesme. */
-export async function GET() {
+/**
+ * Napredak sinhronizacije — rezultat svake pjesme. Lokalno iz posla u
+ * pozadini; na produkciji (?since=…&songs=…) stanje GitHub posla pokrenutog
+ * tada, a kad uspije, tekst izabranih pjesama iz onoga što je spremio.
+ */
+export async function GET(req: Request) {
   if (!(await isAdmin())) return denied()
-  return NextResponse.json({ mode: CAN_FETCH ? 'local' : GITHUB_TOKEN ? 'github' : 'off', ...syncState() }, { headers: { 'Cache-Control': 'no-store' } })
+  const q = new URL(req.url).searchParams
+  const since = Number(q.get('since'))
+  const body = !CAN_FETCH && since ? await remote(since, q.getAll('songs')) : { mode: CAN_FETCH ? 'local' : GITHUB_TOKEN ? 'github' : 'off', ...syncState() }
+  return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } })
+}
+
+type Run = { status: string; conclusion: string | null; html_url: string; created_at: string; head_branch: string; display_title: string }
+
+/** GitHub posao pokrenut od `since` (prvi poslije): čeka se / radi / gotovo (uz tekst pjesama) / pao. */
+async function remote(since: number, songs: string[]): Promise<{ job: 'wait' | 'run' | 'ok' | 'fail'; url?: string; items?: SyncItem[] }> {
+  const r = await gh('/actions/workflows/audio.yml/runs?event=repository_dispatch&per_page=10').catch(() => null)
+  if (!r?.ok) return { job: 'wait' }
+  const runs = ((await r.json()) as { workflow_runs?: Run[] }).workflow_runs ?? []
+  // sat Vercela i GitHuba se malo razlikuju
+  const run = runs.filter((x) => x.display_title === 'sync' && Date.parse(x.created_at) >= since - 30_000).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0]
+  if (!run) return { job: 'wait' }
+  if (run.status !== 'completed') return { job: 'run', url: run.html_url }
+  const fail = (error: string) => ({ job: 'fail' as const, url: run.html_url, items: songs.map((song): SyncItem => ({ song, audio: 'ok', lyrics: 'fail', error })) })
+  if (run.conclusion !== 'success') return fail('GitHub posao nije uspio')
+  // posao je commitovao tekstove na svoju granu
+  const f = await gh(`/contents/data/lyrics.json?ref=${encodeURIComponent(run.head_branch)}`, { headers: { Accept: 'application/vnd.github.raw+json' } }).catch(() => null)
+  const stored = f?.ok ? ((await f.json().catch(() => null)) as Record<string, StoredLyrics> | null) : null
+  if (!stored) return fail('Tekst se nije mogao pročitati')
+  return {
+    job: 'ok',
+    url: run.html_url,
+    items: songs.map((song) => {
+      const l = stored[audioFile(song)]
+      return { song, audio: 'ok', lyrics: !l ? 'none' : l.synced ? 'synced' : l.lines.length ? 'plain' : 'none' }
+    }),
+  }
 }
 
 /**
  * Sinhronizuj izabrane pjesme (admin → Sinhronizacija): tekst s vremenima
  * redova (uz vlastite pjesme, lib/flags.ts, i zvuk koji fali). Lokalno odmah,
  * u pozadini (napredak u GET). Na produkciji spremi GitHub (SYNC_SONGS →
- * scripts/audio-sync.ts), a tekst se ovdje odmah provjeri, pa admin vidi šta će stići.
+ * scripts/audio-sync.ts) — `at` je trenutak slanja, po njemu GET prati posao.
  */
 export async function POST(req: Request) {
   if (!(await isAdmin())) return denied()
@@ -48,19 +77,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ state: 'started' })
   }
 
+  const at = Date.now()
   const fail = await dispatchAudio('sync', { songs: names.join('\n') })
   if (fail) return NextResponse.json({ error: fail }, { status: GITHUB_TOKEN ? 502 : 409 })
-  // tekst odmah, po trajanju YouTube videa (uz vlastite pjesme: fajla iz ovog builda) — isto će GitHub spremiti
-  const secs = DURATIONS as Record<string, number>
-  const items: SyncItem[] = []
-  for (const { song, youtube, verse } of list) {
-    const d = await lyricsDuration(audioFile(song), youtube, secs)
-    if (!d && OWN_AUDIO) {
-      items.push({ song, audio: 'wait', lyrics: 'wait' })
-      continue
-    }
-    const l = await fetchLyrics(song, d, true, { youtube, verse }).catch(() => null)
-    items.push({ song, audio: 'ok', lyrics: !l ? 'fail' : l.synced ? 'synced' : l.lines.length ? 'plain' : 'none' })
-  }
-  return NextResponse.json({ state: 'github', items, note: `${OWN_AUDIO ? 'Zvuk i tekst spremi' : 'Tekst spremi'} GitHub — stiže uz sljedeću objavu (~3 min).` })
+  return NextResponse.json({ state: 'github', at })
 }

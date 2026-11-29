@@ -17,6 +17,7 @@ export function gh(path: string, init?: RequestInit) {
       Authorization: `Bearer ${GITHUB_TOKEN}`,
       'X-GitHub-Api-Version': '2022-11-28',
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers as Record<string, string> | undefined),
     },
   })
 }

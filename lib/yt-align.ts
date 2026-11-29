@@ -37,16 +37,23 @@ async function align(id: string, rows: string[], duration: number): Promise<Sync
   try {
     await ytdlp(['-f', 'bestaudio[ext=m4a]/bestaudio', '--no-playlist', '-q', '-N', '4', '-o', path.join(tmp, 'zvuk.%(ext)s'), watch(id)])
     const audio = (await readdir(tmp)).find((f) => f.startsWith('zvuk.'))
-    if (!audio) return null
+    if (!audio) return miss(id, 'zvuk se nije preuzeo')
     const list = path.join(tmp, 'redovi.json')
     await writeFile(list, JSON.stringify(rows))
     const out = JSON.parse(await run(process.env.ALIGN_PYTHON || 'python3', [SCRIPT, path.join(tmp, audio), list])) as { lines: SyncedLine[] }
     const got = out.lines
-    if (got.length < 4 || got.some((r, i) => i > 0 && r.t <= got[i - 1].t) || (duration && got[got.length - 1].t > duration)) return null
+    if (got.length < 4 || got.some((r, i) => i > 0 && r.t <= got[i - 1].t) || (duration && got[got.length - 1].t > duration)) return miss(id, 'vremena ne sjedaju')
     return got
-  } catch {
-    return null
+  } catch (e) {
+    return miss(id, (e as Error).message)
   } finally {
     await rm(tmp, { recursive: true, force: true }).catch(() => {})
   }
+}
+
+/** Zašto nije išlo — na GitHubu kao upozorenje posla (vidi se i bez prava na log). */
+function miss(id: string, why: string): null {
+  const last = why.trim().split('\n').pop()?.slice(0, 300) ?? ''
+  console.log(`${process.env.GITHUB_ACTIONS ? '::warning::' : ''}Preslušavanje ${id}: ${last}`)
+  return null
 }
