@@ -25,8 +25,19 @@ import { alignedOf } from './yt-align'
  * `offset`: pomak teksta u sekundama (+ = redovi svijetle ranije) — admin ga podesi kad LRC kasni ili žuri.
  * `duration`: svoje trajanje pjesme — video za koji vrijede vremena redova (plejer ga poredi s videom);
  * spremi se i uz tekst bez vremena, pa sljedeće usklađivanje ne zavisi od YouTubea.
+ * `youtube`: ID videa po kojem su vremena (scripts/lyrics-all.ts) — admin ga ponudi uz stih.
+ * `ok`: admin preslušao (Pjesme): true u redu, false ne valja — novi tekst ga briše.
  */
-export type StoredLyrics = { title: string; lines: string[]; url?: string; synced?: SyncedLine[]; duration?: number; offset?: number }
+export type StoredLyrics = { title: string; lines: string[]; url?: string; synced?: SyncedLine[]; duration?: number; offset?: number; youtube?: string; ok?: boolean }
+
+/** Ocjena pregleda (undefined = nepregledano). */
+export function setLyricsOk(file: string, ok: boolean | undefined): Promise<void> {
+  return updateLyrics((d) => {
+    if (!d[file]) return
+    if (ok === undefined) delete d[file].ok
+    else d[file].ok = ok
+  })
+}
 
 /**
  * Šta se zna o pjesmi osim naziva: `youtube` link (titlovi njenog videa) i

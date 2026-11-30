@@ -12,7 +12,9 @@ stoje u rupi, prisilno se usklade samo s tim dijelom zvuka.
 Na izlazu JSON: {"lines": [{"t", "l"}], "score"} (redovi koji se ponove
 ponove se i ovdje); nesigurno → izlaz 3, bez alata → izlaz 2.
 
-ALIGN_MODEL (podrazumijevano "small"), ALIGN_LANG ("hr"), ALIGN_MIN_SCORE (0.5).
+ALIGN_MODEL (podrazumijevano "small"; s "/" MLX model s Hugging Facea, npr.
+mlx-community/whisper-large-v3-turbo — Apple Silicon, treba mlx-whisper),
+ALIGN_LANG ("hr"), ALIGN_MIN_SCORE (0.5).
 Zvuk čita ffmpeg, a bez njega macOS afconvert (GitHub runner nema ffmpeg).
 Za probu: ALIGN_WORDS=<fajl> čita/piše zapis riječi, da se pjesma ne sluša ponovo.
 """
@@ -64,7 +66,13 @@ class Ear:
             except ImportError:
                 sys.exit(2)
             torch.manual_seed(0)  # isti zvuk → isti zapis (druga temperatura uzorkuje)
-            self._model = stable_whisper.load_model(MODEL, device='cpu')
+            if '/' in MODEL:
+                import mlx.core as mx
+
+                mx.random.seed(0)
+                self._model = stable_whisper.load_mlx_whisper(MODEL)
+            else:
+                self._model = stable_whisper.load_model(MODEL, device='cpu')
         return self._model
 
     @property

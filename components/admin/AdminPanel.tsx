@@ -17,7 +17,10 @@ import { PrintSlips } from './PrintSlips'
 import { VerseDesigner } from './VerseDesigner'
 import { SongEdit, SongPicker, SongPlayer, type KnownSong } from './SongPicker'
 import { LyricsBadge, LyricsRow } from './LyricsPreview'
-import { resetSongClock, setSongClock } from './song-clock'
+import { YouTubePreview } from './YouTubePreview'
+import { VerseSuggest, type SuggestKeys } from './VerseSuggest'
+import { SongsModule } from './SongsModule'
+import type { LyricsSong } from '@/lib/song-lyrics'
 import { SyncModule } from './SyncModule'
 import { StatsModule } from './StatsModule'
 import { CalendarModule } from './CalendarModule'
@@ -64,6 +67,13 @@ const SAVE_ICON = <path d="M20 6 9 17l-5-5" />
 const SYNC_ICON = <path d="M20 11a8 8 0 0 0-14.9-3.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9L20 16M20 20v-4h-4" />
 
 /** stupci — statistika */
+const SONGS_ICON = (
+  <>
+    <path d="M9 18V5l12-2v13" />
+    <circle cx="6" cy="18" r="3" />
+    <circle cx="18" cy="16" r="3" />
+  </>
+)
 const STATS_ICON = <path d="M5 20V11M10 20V5M15 20v-7M20 20v-4M3.5 20h17" />
 
 /** oko — pregled stiha iz liste */
@@ -168,6 +178,8 @@ export function AdminPanel() {
   const [stats, setStats] = useState(false)
   // kalendar: stihovi idu redom, a admin može izabrati stih za određeni dan
   const [calendar, setCalendar] = useState(false)
+  // sve pjesme sa sajta: tekst, video i vremena redova
+  const [songList, setSongList] = useState(false)
   const [printCount, setPrintCount] = useState(0)
   // pregled u uređivanju se učita unaprijed, u pozadini — otvori se odmah
   useWarmPreview(data?.verses)
@@ -261,6 +273,9 @@ export function AdminPanel() {
         <>
           <NavLink label="Kalendar" on={calendar} onClick={() => setCalendar(true)} disabled={!data} data-calendar-open>
             {CALENDAR_ICON}
+          </NavLink>
+          <NavLink label="Pjesme" on={songList} onClick={() => setSongList(true)} disabled={!data} data-songs-open>
+            {SONGS_ICON}
           </NavLink>
           <NavLink label="Statistika" on={stats} onClick={() => setStats(true)} disabled={!data} data-stats-open>
             {STATS_ICON}
@@ -401,6 +416,13 @@ export function AdminPanel() {
             {calendar && (
               <Sheet key="calendar" wide eyebrow="Stihovi" title="Kalendar" icon={CALENDAR_ICON} onClose={() => setCalendar(false)}>
                 <CalendarModule verses={data.verses} flash={flash} />
+              </Sheet>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {songList && (
+              <Sheet key="songs" wide eyebrow="Tekstovi" title="Pjesme" icon={SONGS_ICON} onClose={() => setSongList(false)}>
+                <SongsModule />
               </Sheet>
             )}
           </AnimatePresence>
@@ -701,91 +723,6 @@ function SongIssue({ info, mode, onRetry }: { info: SongInfo | null; mode: Songs
 }
 
 /** Mala oznaka uz naziv pjesme: spremna, preuzima se, ili fali (s dugmetom). */
-/** Pregled YouTube videa u formi stiha — pravi plejer odmah (da se vidi da je link prava pjesma). */
-function YouTubePreview({ id }: { id: string }) {
-  // plejer se učitava — pulsira dok ne stigne
-  const [loaded, setLoaded] = useState(false)
-  const frame = useRef<HTMLIFrameElement>(null)
-
-  // vrijeme videa tekstu pjesme ispod (song-clock) — YouTube ga javlja porukama (enablejsapi), bez njegove skripte
-  useEffect(() => {
-    if (!loaded) return
-    const win = frame.current?.contentWindow
-    if (!win) return
-    const send = (m: object) => win.postMessage(JSON.stringify(m), 'https://www.youtube.com')
-    let heard = false
-    let tries = 0
-    const hello = window.setInterval(() => {
-      if (heard || ++tries > 40) return clearInterval(hello)
-      send({ event: 'listening', id: 1, channel: 'widget' })
-    }, 250)
-    const onMessage = (e: MessageEvent) => {
-      if (e.source !== win || typeof e.data !== 'string') return
-      let m: { event?: string; info?: { currentTime?: number; duration?: number; playerState?: number } | null }
-      try {
-        m = JSON.parse(e.data)
-      } catch {
-        return
-      }
-      if (!m.info) return
-      heard = true
-      const { currentTime: t, duration: d, playerState: s } = m.info
-      setSongClock({
-        ...(typeof t === 'number' ? { t } : {}),
-        ...(typeof d === 'number' && d > 0 ? { d } : {}),
-        // 1 svira, 3 učitava (vrijeme stoji)
-        ...(typeof s === 'number' ? { playing: s === 1 } : {}),
-        seek: (at) => {
-          send({ event: 'command', func: 'seekTo', args: [at, true] })
-          send({ event: 'command', func: 'playVideo', args: [] })
-        },
-      })
-    }
-    window.addEventListener('message', onMessage)
-    return () => {
-      clearInterval(hello)
-      window.removeEventListener('message', onMessage)
-      resetSongClock()
-    }
-  }, [loaded])
-
-  return (
-    <div className="col-span-2 -mt-1 overflow-hidden rounded-xl border border-white/[0.08] bg-black/40" data-yt-preview>
-      <div className="relative aspect-video w-full">
-        {!loaded && (
-          <span className="absolute inset-0 flex items-center justify-center bg-white/[0.04]" aria-hidden>
-            <span className="absolute inset-0 animate-pulse bg-white/[0.03]" />
-            <span className="block h-6 w-6 animate-spin rounded-full border-2 border-t-transparent" style={{ borderColor: BRAND.gold, borderTopColor: 'transparent' }} />
-          </span>
-        )}
-        {/* YouTube traži referrer za ugrađen plejer */}
-        <iframe
-          ref={frame}
-          src={`https://www.youtube.com/embed/${id}?rel=0&modestbranding=1&enablejsapi=1`}
-          title="YouTube video pjesme"
-          referrerPolicy="strict-origin-when-cross-origin"
-          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-          allowFullScreen
-          onLoad={() => setLoaded(true)}
-          className={`absolute inset-0 h-full w-full border-0 transition-opacity duration-500 ${loaded ? 'opacity-100' : 'opacity-0'}`}
-        />
-      </div>
-      {/* neki video se ne da ugraditi (vlasnik ili zemlja) — tad bar link */}
-      <a
-        href={`https://www.youtube.com/watch?v=${id}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center justify-end gap-1 px-3 py-1.5 text-[11px] text-white/45 transition-colors hover:text-white"
-      >
-        Otvori na YouTubeu
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M7 17 17 7M9 7h8v8" />
-        </svg>
-      </a>
-    </div>
-  )
-}
-
 /** Mali omot albuma (public/albumi/sm); bez albuma — ikonica aplikacije. `ring`: obrub izbora. */
 function AlbumIcon({ id, size, round }: { id: string; size: number; round?: boolean }) {
   return (
@@ -1736,6 +1673,33 @@ function Editor({
     for (const v of verses) if (v.youtube && !m.has(audioSlug(v.song))) m.set(audioSlug(v.song), v)
     return m
   }, [verses])
+  // prijedlozi iz tekstova pjesama (VerseSuggest): izabran red donese i svoju pjesmu
+  const textRef = useRef<HTMLTextAreaElement>(null)
+  const suggestKeysRef: SuggestKeys = useRef<SuggestKeys['current']>(null)
+  const [caret, setCaret] = useState(0)
+  const [typing, setTyping] = useState(false)
+  const pickLine = (text: string, s: LyricsSong, at: number) => {
+    const known = knownSongs.get(audioSlug(s.song))
+    setD(
+      audioSlug(s.song) === audioSlug(d.song)
+        ? { ...d, text }
+        : {
+            ...d,
+            text,
+            song: s.song,
+            youtube: known?.youtube ?? (s.youtube ? `https://www.youtube.com/watch?v=${s.youtube}` : ''),
+            album: known?.album ?? s.album,
+            description: known?.description ?? '',
+            year: known ? String(known.year) : s.year ? String(s.year) : d.year,
+          },
+      'pick',
+    )
+    setCaret(at)
+    requestAnimationFrame(() => {
+      textRef.current?.focus()
+      textRef.current?.setSelectionRange(at, at)
+    })
+  }
   const setSong = (song: string) => {
     const known = knownSongs.get(audioSlug(song))
     setD({
@@ -1911,15 +1875,21 @@ function Editor({
             Stih <span className="normal-case tracking-normal text-white/30">— novi red kako se pjeva</span>
           </span>
           <textarea
+            ref={textRef}
             name="text"
             value={d.text}
             onChange={set('text')}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onFocus={() => setTyping(true)}
+            onBlur={() => window.setTimeout(() => setTyping(document.activeElement === textRef.current), 150)}
+            onKeyDown={(e) => suggestKeysRef.current?.(e)}
             rows={3}
             required
             placeholder={'Kako da ti kažem\nkoliko mi značiš'}
             className="mt-2 min-h-[150px] w-full resize-none md:min-h-0 rounded-2xl border border-white/10 bg-black/40 px-4 py-3.5 text-[21px] leading-snug text-white outline-none placeholder:text-white/20 focus:border-[#BFA87F]/60"
             style={{ fontFamily: 'var(--font-serif), serif' }}
           />
+          <VerseSuggest text={d.text} caret={caret} show={typing} prefer={d.song} keysRef={suggestKeysRef} onPick={pickLine} />
           <span className="mt-2 flex items-center justify-between text-[11px] tabular-nums">
             <span style={{ color: lines.length > 4 ? '#fda4af' : 'rgba(255,255,255,0.4)' }}>
               {lines.length}/4 reda

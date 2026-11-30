@@ -92,6 +92,15 @@ export function sitePicks(list: SiteSong[], names: string[], has: (song: string)
   })
 }
 
+/** pjesme sa sajta koje se ne uzimaju: druga verzija iste pjesme */
+const SKIP = new Set(['Da šutiš', 'Hotel Nacional (Nevo Mix)', 'Prvi (acoustic)'])
+
+/**
+ * Pjesma za tekstove i listu u adminu: samo s albuma (ne DVD Koševo, ne
+ * singl bez albuma) — osim pjesme koja već ima stih u katalogu.
+ */
+export const albumSong = (p: { title: string; album: string }, inCatalog: boolean) => inCatalog || (Boolean(p.album) && !SKIP.has(p.title))
+
 /* ── HTML ───────────────────────────────────────────────────── */
 
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '’', lsquo: '‘', hellip: '…', ndash: '–', mdash: '—' }
