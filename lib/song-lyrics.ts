@@ -24,8 +24,6 @@ export type LyricsSong = {
   cover?: number
   /** stihova u katalogu */
   verses: number
-  /** pregledano u adminu: true u redu, false ne valja (iznova: npm run lyrics:all -- --bad) */
-  ok?: boolean
 }
 
 /** za poređenje: bez kvačica i velikih slova, Ð (islandsko) kao Đ */
@@ -70,35 +68,6 @@ export function findLines(index: Indexed[], typed: string, prefer = '', max = 5)
     })
   }
   return hits.sort((a, b) => a.score - b.score).slice(0, max)
-}
-
-/**
- * Pjesma iz koje su upisani redovi (redom, isti kao u pjesmi) i redovi koji
- * slijede — "nastavi iz pjesme". `prefer`: izabrana pjesma ima prednost.
- */
-export function nextLines(index: Indexed[], typed: string[], prefer = '', max = 2): { song: LyricsSong; lines: string[] } | null {
-  const t = typed.map(normLine).filter(Boolean)
-  if (!t.length) return null
-  const want = audioSlug(prefer)
-  let best: { song: LyricsSong; lines: string[]; own: boolean } | null = null
-  for (const { song, n } of index) {
-    const own = Boolean(want) && audioSlug(song.song) === want
-    if (best && (best.own || !own)) continue
-    // zadnji upisani red u pjesmi, s redovima prije njega
-    for (let at = 0; at < n.length; at++) {
-      if (n[at] !== t[t.length - 1]) continue
-      let ok = true
-      for (let k = 1, j = at - 1; k < t.length && ok; k++, j--) {
-        while (j >= 0 && !n[j]) j--
-        ok = j >= 0 && n[j] === t[t.length - 1 - k]
-      }
-      if (!ok) continue
-      const lines = song.lines.slice(at + 1).filter((l) => l.trim()).slice(0, max)
-      if (lines.length) best = { song, lines, own }
-      break
-    }
-  }
-  return best && { song: best.song, lines: best.lines }
 }
 
 /* veznici i riječi koje nastavljaju misao iz prethodnog reda */

@@ -179,7 +179,7 @@ const UREDNIK: FeatureDef[] = [
   },
   {
     id: 'dizajn',
-    title: 'Dizajn stiha, red po red',
+    title: 'Dizajn stiha',
     enter: '/admin',
     body: () => <Dizajn />,
   },
@@ -1220,11 +1220,14 @@ function NoviStih() {
       await type('input[name="youtube"]', 'https://www.youtube.com/watch?v=kquGKS-qhn8', 18)
     }
     await wait(400)
-    await click('[data-edit-mood="ljubav"]')
-    await wait(1000)
-    if (!alive()) return
-    // gotov stil jednim klikom — sve ostalo je na sljedećem koraku
+    // treći korak: stil — slova jednim klikom, pa pozadina
+    await click('[data-next]')
+    await find('[data-edit-preset="romantika"]')
+    await wait(500)
     await click('[data-edit-preset="romantika"]')
+    await wait(1200)
+    if (!alive()) return
+    await click('[data-edit-mood="ljubav"]')
     await wait(1600)
     if (!alive()) return
     // pregled: računar, pa nazad telefon
@@ -1238,7 +1241,7 @@ function NoviStih() {
   return (
     <>
       <Text>
-        Tekst, pjesma, album, godina, raspoloženje, YouTube. Pjesma se bira s liste postojećih — link, album i godina
+        U dva koraka: stih s pjesmom, pa stil. Pjesma se bira s liste postojećih — link, album i godina
         se popune sami, pjesma se može odmah pustiti, a olovkom urediti (naziv i fajl). Pored je pravi ekran
         aplikacije, na telefonu ili računaru. Stih stoji tačno kako je upisan.
       </Text>
@@ -1256,10 +1259,9 @@ function NoviStih() {
 const VOLIM_TE = 'Kad sve saberem\npodijelim i oduzmem\nVolim te'
 
 /**
- * Dizajn: otvori se "Kad sve saberem…" u tri reda, gotovi stilovi, pa red
- * po red — font, velika slova, ukoso, boja koju aplikacija predloži iz
- * pozadine — i prored cijelog stiha. Ništa se ne čuva: prozor ostaje otvoren
- * dok se ne ode s koraka.
+ * Dizajn: otvori se "Kad sve saberem…" u tri reda, pa korak Stil — gotovi
+ * stilovi, nazad i naprijed, boje slova i pozadina. Ništa se ne čuva: prozor
+ * ostaje otvoren dok se ne ode s koraka.
  */
 function Dizajn() {
   useDeskScene(async ({ wait, find, all, click, clear, alive }) => {
@@ -1288,8 +1290,8 @@ function Dizajn() {
       Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value')!.set!.call(text, VOLIM_TE)
       text.dispatchEvent(new win.Event('input', { bubbles: true }))
     }
-    // i pjesma s albumom — ako stiha nema na listi, otvoren je neki drugi
-    const song = text.ownerDocument.querySelector<HTMLInputElement>('input[name="song"]')
+    // i pjesma s albumom (isti korak) — ako stiha nema na listi, otvoren je neki drugi
+    const song = (await find('input[name="song"]', 1500)) as HTMLInputElement | null
     if (song && song.value !== 'U kandžama jastreba') {
       await wait(50)
       Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(song, 'U kandžama jastreba')
@@ -1301,7 +1303,10 @@ function Dizajn() {
       Object.getOwnPropertyDescriptor(win.HTMLSelectElement.prototype, 'value')!.set!.call(album, 'Kokuzna vremena')
       album.dispatchEvent(new win.Event('change', { bubbles: true }))
     }
-    await find('[data-edit-line="2"]')
+    // treći korak: stil
+    await wait(50)
+    ;(await find('[data-step="stil"]'))?.click()
+    await find('[data-edit-preset="romantika"]')
     await wait(700)
     if (!alive()) return
     // gotovi stilovi
@@ -1316,38 +1321,16 @@ function Dizajn() {
     await click('[data-redo]')
     await wait(1000)
     if (!alive()) return
-    // 1. i 2. red zajedno (kvačice — više redova odjednom): Bodoni
-    await click('[data-edit-line="1"]')
-    await wait(500)
-    await click('[data-edit-font="bodoni"]')
-    await wait(900)
-    if (!alive()) return
-    // samo 1. red: velikim slovima
-    await click('[data-edit-line="1"]')
-    await wait(400)
-    await click('[data-edit-upper]')
-    await wait(900)
-    if (!alive()) return
-    // samo 2. red: ukoso
-    await click('[data-edit-line="1"]')
-    await wait(300)
-    await click('[data-edit-line="0"]')
-    await wait(400)
-    await click('[data-edit-i]')
-    await wait(900)
-    if (!alive()) return
-    // samo 3. red: pisani, u bojama koje aplikacija predloži iz pozadine
-    await click('[data-edit-line="2"]')
-    await wait(300)
-    await click('[data-edit-line="1"]')
-    await wait(400)
-    await click('[data-edit-font="allura"]')
-    await wait(800)
-    for (const sw of all('[data-edit-color]').filter((e) => e.dataset.editColor !== 'none').slice(0, 2)) {
-      await click(sw)
+    // boje slova, pa pozadina
+    for (const c of ['ruza', 'zlato']) {
+      await click(`[data-edit-colors="${c}"]`)
       await wait(1000)
       if (!alive()) return
     }
+    await click('[data-edit-mood="sevdah"]')
+    await wait(1200)
+    if (!alive()) return
+    await click('[data-edit-mood="neretva"]')
     await wait(1400)
     if (!alive()) return
     // isti izgled i na računaru
@@ -1358,8 +1341,7 @@ function Dizajn() {
   return (
     <>
       <Text>
-        Gotovi stilovi slože stih jednim klikom, a onda red po red — ili više redova odjednom: 17 fontova (klasični,
-        moderni, pisani), debljina, ukoso, velika slova, veličina i boja.
+        Stil se slaže jednim klikom: 24 stila slova, 12 kombinacija boja i 18 pozadina.
       </Text>
       <Bullets
         items={[

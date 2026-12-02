@@ -35,8 +35,6 @@ function duplicate(c: Pick<Catalog, 'verses'>, v: { text: string; song: string; 
 type Op =
   | { op: 'add'; verse: Record<string, unknown> }
   | { op: 'update'; id: string; verse: Record<string, unknown> }
-  | { op: 'archive'; id: string }
-  | { op: 'restore'; id: string }
 
 /**
  * Sve izmjene idu kroz jednu rutu, kao operacije. Svaka prolazi
@@ -77,23 +75,6 @@ export async function POST(req: Request) {
           duplicate(c, verse, body.id)
           // id ostaje isti — po njemu idu share linkovi i favoriti
           c.verses[i] = { id: body.id, ...verse, active: c.verses[i].active }
-        })
-        break
-      }
-      case 'archive': {
-        cat = await mutateCatalog((c) => {
-          const v = c.verses.find((x) => x.id === body.id)
-          if (!v) throw new CatalogError('Stih ne postoji.')
-          if (c.verses.filter((x) => x.active).length <= 1) throw new CatalogError('Mora ostati bar jedan stih.')
-          v.active = false
-        })
-        break
-      }
-      case 'restore': {
-        cat = await mutateCatalog((c) => {
-          const v = c.verses.find((x) => x.id === body.id)
-          if (!v) throw new CatalogError('Stih ne postoji.')
-          v.active = true
         })
         break
       }

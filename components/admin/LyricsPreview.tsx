@@ -134,12 +134,6 @@ export function LyricsRow({
             </svg>
           </span>
           <span className="text-white/75">Tekst</span>
-          <span
-            className="rounded-full border px-1.5 py-[1px] text-[9.5px] uppercase tracking-[0.12em]"
-            style={l === 'synced' ? { borderColor: `${BRAND.gold}66`, color: BRAND.gold } : { borderColor: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.45)' }}
-          >
-            {l === 'synced' ? 'prati pjesmu' : 'bez vremena'}
-          </span>
           <span className="ml-auto tabular text-white/35">{lines ? `${count} redova` : '…'}</span>
           <motion.svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="text-white/40" animate={{ rotate: open ? 180 : 0 }} aria-hidden>
             <path d="m6 9 6 6 6-6" />

@@ -19,12 +19,10 @@ import { SongEdit, SongPicker, SongPlayer, type KnownSong } from './SongPicker'
 import { LyricsBadge, LyricsRow } from './LyricsPreview'
 import { YouTubePreview } from './YouTubePreview'
 import { VerseSuggest, type SuggestKeys } from './VerseSuggest'
-import { SongsModule } from './SongsModule'
 import type { LyricsSong } from '@/lib/song-lyrics'
 import { SyncModule } from './SyncModule'
 import { StatsModule } from './StatsModule'
 import { CalendarModule } from './CalendarModule'
-import { SaveDock, SaveSteps, saveTitle, useSaveFlow } from './SaveFlow'
 import { VerseCard } from './VerseCard'
 import { audioFile } from '@/lib/audio-name'
 // vlastite pjesme (preuzimanje, ♪, "bez pjesme") samo uz prekidač — inače pjesme idu preko YouTubea, a admin sređuje tekst
@@ -50,8 +48,6 @@ type SongsSnapshot = { mode: 'local' | 'github' | 'off'; job: string | null; son
 type Op =
   | { op: 'add'; verse: Draft }
   | { op: 'update'; id: string; verse: Draft }
-  | { op: 'archive'; id: string }
-  | { op: 'restore'; id: string }
 
 /** stihova po stranici liste */
 const PAGE = 10
@@ -62,18 +58,9 @@ const VIEW_KEY = 'stihdana:admin-view'
 type View = 'list' | 'cards'
 /** visina telefona desno od liste (računar) */
 const SIDE_H = 560
-/** printer — dugme u zaglavlju i znak modala za štampu */
-const SAVE_ICON = <path d="M20 6 9 17l-5-5" />
 const SYNC_ICON = <path d="M20 11a8 8 0 0 0-14.9-3.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9L20 16M20 20v-4h-4" />
 
 /** stupci — statistika */
-const SONGS_ICON = (
-  <>
-    <path d="M9 18V5l12-2v13" />
-    <circle cx="6" cy="18" r="3" />
-    <circle cx="18" cy="16" r="3" />
-  </>
-)
 const STATS_ICON = <path d="M5 20V11M10 20V5M15 20v-7M20 20v-4M3.5 20h17" />
 
 /** oko — pregled stiha iz liste */
@@ -134,16 +121,16 @@ function HeadButton({ label, children, ...rest }: { label: string; children: Rea
   )
 }
 
-/** Link u sredini zaglavlja — otvara modal; zlatan dok je modal otvoren. */
+/** Link u sredini zaglavlja (na telefonu stavka donje trake: znak gore, natpis ispod) — otvara modal; zlatan dok je modal otvoren. */
 function NavLink({ label, on, children, ...rest }: { label: string; on?: boolean; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       {...rest}
-      className="relative flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-[11px] uppercase tracking-[0.16em] transition-colors hover:bg-white/[0.05] hover:text-white disabled:opacity-40"
-      style={{ color: on ? BRAND.gold : 'rgba(255,255,255,0.55)', background: on ? 'rgba(201,169,110,0.1)' : undefined }}
+      className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1.5 rounded-2xl py-1.5 text-[9.5px] font-medium uppercase tracking-[0.16em] transition-colors hover:text-white active:bg-white/[0.06] disabled:opacity-40 md:h-9 md:flex-none md:shrink-0 md:flex-row md:gap-2 md:rounded-full md:px-3.5 md:py-0 md:text-[11px] md:font-normal md:hover:bg-white/[0.05]"
+      style={{ color: on ? BRAND.gold : 'rgba(255,255,255,0.7)', background: on ? 'rgba(201,169,110,0.1)' : undefined }}
     >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg className="h-[22px] w-[22px] md:h-3.5 md:w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         {children}
       </svg>
       {label}
@@ -153,8 +140,7 @@ function NavLink({ label, on, children, ...rest }: { label: string; on?: boolean
 
 /**
  * Admin: lista stihova. Svako izvlači svoj stih iz aktivnih (lib/draw.ts),
- * pa nema rasporeda ni kalendara — urednik samo dodaje, uređuje, arhivira
- * i vraća. Jednostavno namjerno.
+ * pa nema rasporeda ni kalendara — urednik samo dodaje i uređuje. Jednostavno namjerno.
  *
  * Sve izmjene idu kroz `/api/admin/catalog` kao operacije, a odgovor je
  * uvijek novo stanje — ekran nikad ne nagađa šta je server uradio.
@@ -164,10 +150,8 @@ export function AdminPanel() {
   const [data, setData] = useState<Snapshot | null>(null)
   const [busy, setBusy] = useState(false)
   const [editor, setEditor] = useState<{ verse?: AdminVerse } | null>(null)
-  const saving = useSaveFlow()
   // novi stih — lista iznova (bez filtera, prva strana: novi je na vrhu)
   const [libKey, setLibKey] = useState(0)
-  const [archiving, setArchiving] = useState<AdminVerse | null>(null)
   // pregled stiha iz liste (oko na kartici) — s listom iz koje je, za ‹ ›
   const [previewing, setPreviewing] = useState<{ verse: AdminVerse; list: AdminVerse[] } | null>(null)
   // papirići za štampu (modal)
@@ -179,7 +163,6 @@ export function AdminPanel() {
   // kalendar: stihovi idu redom, a admin može izabrati stih za određeni dan
   const [calendar, setCalendar] = useState(false)
   // sve pjesme sa sajta: tekst, video i vremena redova
-  const [songList, setSongList] = useState(false)
   const [printCount, setPrintCount] = useState(0)
   // pregled u uređivanju se učita unaprijed, u pozadini — otvori se odmah
   useWarmPreview(data?.verses)
@@ -274,9 +257,6 @@ export function AdminPanel() {
           <NavLink label="Kalendar" on={calendar} onClick={() => setCalendar(true)} disabled={!data} data-calendar-open>
             {CALENDAR_ICON}
           </NavLink>
-          <NavLink label="Pjesme" on={songList} onClick={() => setSongList(true)} disabled={!data} data-songs-open>
-            {SONGS_ICON}
-          </NavLink>
           <NavLink label="Statistika" on={stats} onClick={() => setStats(true)} disabled={!data} data-stats-open>
             {STATS_ICON}
           </NavLink>
@@ -330,7 +310,6 @@ export function AdminPanel() {
             songs={songs}
             onEdit={(v) => setEditor({ verse: v })}
             onPreview={(verse, list) => setPreviewing({ verse, list })}
-            onRestore={(v) => send({ op: 'restore', id: v.id }, 'Stih je vraćen u izvlačenje')}
           />
 
           {/* pregled stiha iz liste — kako izgleda na telefonu, bez otvaranja forme */}
@@ -344,20 +323,7 @@ export function AdminPanel() {
                 icon={EYE_ICON}
                 onClose={() => setPreviewing(null)}
                 actions={
-                  data.writable && !previewing.verse.active ? (
-                    <button
-                      type="button"
-                      data-preview-restore
-                      disabled={busy}
-                      onClick={async () => {
-                        if (await send({ op: 'restore', id: previewing.verse.id }, 'Stih je vraćen u izvlačenje')) setPreviewing(null)
-                      }}
-                      className="flex h-9 items-center gap-2 rounded-full border px-4 text-[12px] font-semibold disabled:opacity-40"
-                      style={{ borderColor: `${BRAND.gold}80`, color: BRAND.gold }}
-                    >
-                      Vrati
-                    </button>
-                  ) : data.writable && previewing.verse.active ? (
+                  data.writable ? (
                     <button
                       type="button"
                       data-preview-edit
@@ -420,13 +386,6 @@ export function AdminPanel() {
             )}
           </AnimatePresence>
           <AnimatePresence>
-            {songList && (
-              <Sheet key="songs" wide eyebrow="Tekstovi" title="Pjesme" icon={SONGS_ICON} onClose={() => setSongList(false)}>
-                <SongsModule />
-              </Sheet>
-            )}
-          </AnimatePresence>
-          <AnimatePresence>
             {stats && (
               <Sheet key="stats" wide eyebrow="Stihovi" title="Statistika" icon={STATS_ICON} onClose={() => setStats(false)}>
                 <StatsModule />
@@ -457,73 +416,24 @@ export function AdminPanel() {
                 }}
                 busy={busy}
                 onClose={() => setEditor(null)}
-                onArchive={editor.verse?.active && data.writable ? () => setArchiving(editor.verse!) : undefined}
-                onSave={(draft) => {
+                // samo čuvanje — tekst i vremena svih pjesama su već tu (data/lyrics.json)
+                onSave={async (draft) => {
                   if (data.verses.some((v) => v.id !== editor.verse?.id && sameVerse(v, draft)))
                     return flash('Ovaj stih već postoji', true)
                   const was = editor.verse
                   const info = songs.of(draft.song)
-                  // tekst je već spremljen i prati baš ovaj video — ne traži se iznova
-                  const ready =
-                    info?.lyrics === 'synced' &&
-                    data.verses.some((v) => audioSlug(v.song) === audioSlug(draft.song) && youtubeId(v.youtube) === youtubeId(draft.youtube))
-                  saving.start({
-                    song: draft.song,
-                    youtube: draft.youtube,
-                    verse: draft.text,
-                    remote: songs.mode === 'github',
-                    had: info?.lyrics,
-                    ready,
-                    dbOnly: OWN_AUDIO || inDeck() || !songs.mode || songs.mode === 'off',
-                    save: () =>
-                      was
-                        ? send({ op: 'update', id: was.id, verse: draft }, 'Stih je sačuvan')
-                        : send({ op: 'add', verse: draft }, 'Stih je dodan · ulazi u izvlačenje od sutra'),
-                    onSaved: () => {
-                      writeDraft(was?.id, null)
-                      setEditor(null)
-                      if (!was) setLibKey((k) => k + 1)
-                      songs.reload()
-                      if (OWN_AUDIO && draft.youtube.trim() && info?.state !== 'ready') songs.fetch(draft.song, draft.youtube)
-                    },
-                    onDone: songs.reload,
-                  })
+                  const ok = was
+                    ? await send({ op: 'update', id: was.id, verse: draft }, 'Stih je sačuvan')
+                    : await send({ op: 'add', verse: draft }, 'Stih je dodan · ulazi u izvlačenje od sutra')
+                  if (!ok) return
+                  writeDraft(was?.id, null)
+                  setEditor(null)
+                  if (!was) setLibKey((k) => k + 1)
+                  songs.reload()
+                  if (OWN_AUDIO && draft.youtube.trim() && info?.state !== 'ready') songs.fetch(draft.song, draft.youtube)
                 }}
               />
             )}
-            {archiving && (
-              <Confirm
-                key="archive"
-                title="Arhivirati stih?"
-                tone="danger"
-                confirmLabel="Arhiviraj"
-                busy={busy}
-                onCancel={() => setArchiving(null)}
-                onConfirm={async () => {
-                  if (await send({ op: 'archive', id: archiving.id }, 'Stih je arhiviran')) {
-                    setArchiving(null)
-                    setEditor(null)
-                  }
-                }}
-              >
-                <p className="text-[15px] leading-snug text-white/90" style={{ fontFamily: 'var(--font-serif), serif' }}>
-                  {paperText(archiving.text)}
-                </p>
-                <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ color: BRAND.gold }}>
-                  {archiving.song}
-                </p>
-                <p className="mt-4 text-[13px] leading-relaxed text-white/50">
-                  Više se neće izvlačiti. Ko ga ima danas, ima ga do kraja dana; sačuvani stihovi i linkovi ostaju, a iz
-                  arhive ga možeš vratiti kad god želiš.
-                </p>
-              </Confirm>
-            )}
-            {saving.job && saving.shown && (
-              <Sheet key="save" eyebrow={saving.job.song} title={saveTitle(saving.job)} icon={SAVE_ICON} onClose={saving.close}>
-                <SaveSteps job={saving.job} onHide={saving.hide} onClose={saving.close} />
-              </Sheet>
-            )}
-            {saving.job && !saving.shown && <SaveDock key="save-dock" job={saving.job} onOpen={saving.open} onClose={saving.close} />}
           </AnimatePresence>
         </>
       )}
@@ -541,9 +451,6 @@ function applyLocal(s: Snapshot, op: Op): Snapshot {
   } else if (op.op === 'update') {
     const { year, youtube, ...rest } = op.verse
     verses = verses.map((v) => (v.id === op.id ? { ...v, ...rest, year: Number(year), youtube: youtube || undefined } : v))
-  } else {
-    const on = op.op === 'restore'
-    verses = verses.map((v) => (v.id === op.id ? { ...v, active: on } : v))
   }
   return { ...s, verses }
 }
@@ -802,7 +709,6 @@ function Library({
   songs,
   onEdit,
   onPreview,
-  onRestore,
 }: {
   data: Snapshot
   busy: boolean
@@ -810,14 +716,12 @@ function Library({
   onEdit: (v: AdminVerse) => void
   /** pregled u modalu (telefon, tablet) — s listom, da se može listati */
   onPreview: (v: AdminVerse, list: AdminVerse[]) => void
-  onRestore: (v: AdminVerse) => void
 }) {
   const [q, setQ] = useState('')
 
   // album (id iz data/albums.ts); '' = bez albuma (singl, uživo), null = svi
   const [album, setAlbum] = useState<string | null>(null)
   const albumId = (v: AdminVerse) => albumOf(v.album)?.id ?? ''
-  const [archived, setArchived] = useState(false)
   const [page, setPage] = useState(0)
   const writable = Boolean(data.writable)
   // računar: telefon desno od liste, lista se lista dugmadima ispod njega
@@ -847,7 +751,7 @@ function Library({
   const list = data.verses
     .filter(
       (v) =>
-        v.active !== archived &&
+        v.active &&
         (album === null || albumId(v) === album) &&
         (!q || `${v.text} ${v.song} ${v.album}`.toLowerCase().includes(q.toLowerCase())),
     )
@@ -879,9 +783,8 @@ function Library({
     if (pg !== p) setPage(pg)
     requestAnimationFrame(() => listRef.current?.querySelector(`[data-row="${list[n].id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   }
-  const archivedCount = data.verses.filter((v) => !v.active).length
-  // tabovi albuma: najnoviji prvi, s brojem pjesama (ne stihova) u aktivnim ili arhivi
-  const scope = data.verses.filter((v) => v.active !== archived)
+  // tabovi albuma: najnoviji prvi, s brojem pjesama (ne stihova)
+  const scope = data.verses.filter((v) => v.active)
   const songsIn = (id: string) => new Set(scope.filter((v) => albumId(v) === id).map((v) => audioSlug(v.song))).size
   const albumTabs = [
     ...[...ALBUMS].reverse().map((a) => ({ id: a.id, title: a.title, songs: songsIn(a.id) })),
@@ -892,70 +795,13 @@ function Library({
   const tabsFade = useStripScroll(tabsRef)
   // datum na kartama (kao na karti u sačuvanima) — današnji
   const today = verseDayInTz()
-  // "Svi": broj pjesama u aktivnim (ili arhivi)
+  // "Svi": broj pjesama
   const allSongs = new Set(scope.map((v) => audioSlug(v.song))).size
   return (
     // `wide:` je isti uslov kao useWide (u pikselima) — `lg:` je u rem, pa bi uz
     // veći font preglednika telefon pao ispod liste
     <div className="wide:flex wide:items-start wide:gap-8">
       <div className="min-w-0 wide:flex-1">
-      {/* aktivni / arhiva — jasno, kao dvije kartice, a ne skriven prekidač */}
-      <div className="mb-4 grid grid-cols-2 rounded-full border border-white/[0.16] bg-white/[0.035] p-1 backdrop-blur-xl">
-        {(
-          [
-            [false, 'Aktivni', data.verses.length - archivedCount],
-            [true, 'Arhiva', archivedCount],
-          ] as const
-        ).map(([isArchive, label, n]) => {
-          const on = archived === isArchive
-          return (
-            <button
-              key={label}
-              data-scope={isArchive ? 'archive' : 'active'}
-              onClick={() => {
-                setArchived(isArchive)
-                setPage(0)
-              }}
-              className="relative h-9 rounded-full text-[12px] font-medium transition-colors"
-              style={{ color: on ? '#14100A' : 'rgba(255,255,255,0.6)' }}
-            >
-              {on && (
-                <motion.span
-                  layoutId="library-scope"
-                  className="absolute inset-0 rounded-full"
-                  style={{ background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})` }}
-                />
-              )}
-              {isArchive ? (
-                // arhiva: mali bedž s brojem, samo kad u njoj nešto ima
-                <span className="relative inline-flex items-center gap-1.5">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                    <path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4" />
-                  </svg>
-                  {label}
-                  {n > 0 && (
-                    <span
-                      className="tabular inline-flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-[3px] text-[8.5px] font-semibold leading-none"
-                      style={
-                        on
-                          ? { background: 'rgba(20,16,10,0.85)', color: BRAND.gold }
-                          : { background: `${BRAND.gold}33`, color: BRAND.gold, boxShadow: `inset 0 0 0 1px ${BRAND.gold}55` }
-                      }
-                    >
-                      {n}
-                    </span>
-                  )}
-                </span>
-              ) : (
-                <span className="relative">
-                  {label} <span className="opacity-60">· {n}</span>
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-
       {/* pretraga i prikaz (lista / karte) */}
       <div className="mb-4 flex items-center gap-2">
         <input
@@ -1040,7 +886,7 @@ function Library({
         {/* izmjena ide na server — tanka zlatna traka dok traje */}
         {busy && <LoadBar />}
         <motion.div
-          key={`${p}-${archived}-${album}-${cards}`}
+          key={`${p}-${album}-${cards}`}
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22 }}
@@ -1048,8 +894,8 @@ function Library({
           data-cards={cards || undefined}
         >
         {cards && shown.map((v) => {
-          const editable = writable && !archived && !busy
-          // dodir na kartu: uređivanje; u arhivi (ili dok traje izmjena) — pregled
+          const editable = writable && !busy
+          // dodir na kartu: uređivanje; dok traje izmjena — pregled
           const open = () => (editable ? onEdit(v) : onPreview(v, list))
           return (
             <div key={v.id} data-row={v.id} className="min-w-0 scroll-mt-24">
@@ -1075,7 +921,7 @@ function Library({
           const m = MOODS[v.mood]
           // klik na stih (bilo gdje na kartici) otvara uređivanje — dugmad unutra rade svoje;
           // na računaru (telefon desno) klik izabere stih za telefon, a uređuje se olovkom ili dvoklikom
-          const editable = writable && !archived && !busy
+          const editable = writable && !busy
           const inPhone = focus?.id === v.id
           const pick = () => (side ? setFocusId(v.id) : editable && onEdit(v))
           return (
@@ -1136,28 +982,18 @@ function Library({
                 </span>
               )}
               <div className="flex shrink-0 gap-1">
-                  {writable && !archived && (
+                  {writable && (
                     <IconBtn label="Uredi" disabled={busy} onClick={() => onEdit(v)}>
                       <path d="M4 20h4L19 9l-4-4L4 16z" />
                     </IconBtn>
                   )}
-                  {!writable ? null : archived ? (
-                    <button
-                      onClick={() => onRestore(v)}
-                      disabled={busy}
-                      className="h-8 whitespace-nowrap rounded-full border px-3 text-[11px] font-medium transition-colors hover:bg-white/5 disabled:opacity-40"
-                      style={{ borderColor: `${BRAND.gold}66`, color: BRAND.gold }}
-                    >
-                      Vrati
-                    </button>
-                  ) : null}
                 </div>
             </div>
           )
         })}
         {shown.length === 0 && (
           <p className="py-12 text-center text-[13px] text-white/40">
-            {archived && !archivedCount ? 'Arhiva je prazna.' : 'Ništa ne odgovara pretrazi.'}
+            Ništa ne odgovara pretrazi.
           </p>
         )}
         </motion.div>
@@ -1426,6 +1262,7 @@ function Sheet({
   eyebrow = 'Stih dana',
   wide = false,
   huge = false,
+  tall = false,
   icon,
   actions,
   lead,
@@ -1439,6 +1276,8 @@ function Sheet({
   wide?: boolean
   /** veliki modal skoro preko cijelog ekrana (štampa) */
   huge?: boolean
+  /** na računaru uvijek pune visine — forma u koracima ne skače */
+  tall?: boolean
   /** znak u zaglavlju, kao na drawerima (putanje za DrawerIcon) */
   icon?: React.ReactNode
   /** dugmad u zaglavlju, lijevo od zatvaranja */
@@ -1474,7 +1313,7 @@ function Sheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[30px] border border-white/10 shadow-[0_-20px_80px_rgba(0,0,0,0.7)] sm:rounded-[30px] ${huge ? 'h-[94dvh] max-h-[94dvh] max-w-[min(1500px,96vw)]' : wide ? 'max-w-6xl' : 'max-w-[440px]'}`}
+        className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[30px] border border-white/10 shadow-[0_-20px_80px_rgba(0,0,0,0.7)] sm:rounded-[30px] ${huge ? 'h-[94dvh] max-h-[94dvh] max-w-[min(1500px,96vw)]' : wide ? 'max-w-6xl' : 'max-w-[440px]'} ${tall ? 'md:h-[92dvh]' : ''}`}
         style={{
           background: `radial-gradient(120% 60% at 50% 0%, ${BRAND.gold}1a 0%, transparent 60%), linear-gradient(180deg, #121010 0%, #0a0909 100%)`,
         }}
@@ -1547,7 +1386,7 @@ function Sheet({
             </div>
           )}
         </div>
-        <div className={`overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${huge ? 'flex min-h-0 flex-1 flex-col' : ''}`}>
+        <div className={`overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${huge ? 'flex min-h-0 flex-1 flex-col' : tall ? 'md:min-h-0 md:flex-1' : ''}`}>
           {children}
         </div>
       </motion.div>
@@ -1566,7 +1405,6 @@ function Editor({
   busy,
   onClose,
   onSave,
-  onArchive,
 }: {
   initial?: AdminVerse
   /** postojeći stihovi — ista pjesma donosi svoj link, album i godinu */
@@ -1582,8 +1420,6 @@ function Editor({
   busy: boolean
   onClose: () => void
   onSave: (d: Draft) => void
-  /** arhiviraj stih (samo aktivan, u uređivanju) */
-  onArchive?: () => void
 }) {
   // forma s historijom: nazad / naprijed (dugmad u zaglavlju, ⌘Z / ⇧⌘Z)
   const [base] = useState<Draft>(() => ({
@@ -1618,28 +1454,25 @@ function Editor({
     return () => window.removeEventListener('keydown', onKey)
   }, [history])
 
-  // Na računaru pregled prati skrolanje: visok je koliko vidljivi dio
-  // prozora (ili forma, ako je kraća) i ostaje pored onoga što se uređuje —
-  // na dnu forme mu je dno poravnato sa zadnjim elementom. Forma ima svoju
-  // visinu, pregled se samo prilagodi — nikad obrnuto, da se ne vrte u krug.
+  // Na računaru prozor je pune visine (Sheet `tall`): pregled je visok koliko
+  // vidljivi dio i ostaje pored onoga što se uređuje, a forma bar toliko —
+  // dugmad koraka su dole, poravnata s dnom pregleda.
   const [wide, setWide] = useState(false)
   const [full, setFull] = useState(false)
   const [device, setDevice] = useState<Device>('phone')
   const formRef = useRef<HTMLFormElement>(null)
-  const [formH, setFormH] = useState(0)
   const [viewH, setViewH] = useState(0)
+  // forma u tri koraka: stih, pjesma, stil
+  const [step, setStep] = useState(0)
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)')
     const sync = () => setWide(mq.matches)
     sync()
     mq.addEventListener('change', sync)
-    const form = formRef.current
-    const scroller = form?.closest<HTMLElement>('.overflow-y-auto')
+    const scroller = formRef.current?.closest<HTMLElement>('.overflow-y-auto')
     const ro = new ResizeObserver(() => {
-      if (form) setFormH(form.getBoundingClientRect().height)
       if (scroller) setViewH(scroller.clientHeight - parseFloat(getComputedStyle(scroller).paddingBottom || '0'))
     })
-    if (form) ro.observe(form)
     if (scroller) ro.observe(scroller)
     return () => {
       mq.removeEventListener('change', sync)
@@ -1756,7 +1589,6 @@ function Editor({
     return () => clearTimeout(t)
   }, [linkLook])
   const song = d.song.trim() ? songOf(d.song) : null
-  // tekst pjesme se traži kad se stih sačuva (SaveFlow)
   const searching = linkLook === 'look'
   // uredi pjesmu iz liste: naziv i ime fajla
   const [editSong, setEditSong] = useState<KnownSong | null>(null)
@@ -1777,7 +1609,18 @@ function Editor({
   }
   // telefon: forma široka, telefon skroz desno (kolona tačno njegove širine);
   // računar: pregledu treba prostora, forma se suzi
-  const previewH = wide && formH ? Math.min(formH, viewH || formH) : 460
+  const previewH = wide && viewH ? viewH : 460
+  // koraci: stih stane u pravila i pjesma ima naziv, godinu i link; pa stil
+  const okText = lines.length >= 1 && lines.length <= 4 && chars <= 110
+  const ok0 = okText && !!(d.song.trim() && d.year.trim() && d.youtube.trim())
+  const go = (i: number) => {
+    setTyping(false)
+    setStep(i)
+  }
+  // dalje: prazna obavezna polja pokaže preglednik
+  const next = () => {
+    if (okText && formRef.current?.reportValidity()) go(1)
+  }
   const cols = device === 'phone' ? `minmax(0,1fr) ${Math.max(300, phoneWidth(previewH))}px` : 'minmax(0,0.85fr) minmax(0,1.15fr)'
   const field =
     'h-12 w-full rounded-xl border border-white/10 bg-black/40 px-3.5 text-[14px] normal-case tracking-normal text-white outline-none placeholder:text-white/25 focus:border-[#BFA87F]/60'
@@ -1786,6 +1629,7 @@ function Editor({
   return (
     <Sheet
       wide
+      tall
       onClose={onClose}
       title={initial ? 'Uredi stih' : 'Novi stih'}
       icon={initial ? <path d="M4 20h4L19 9l-4-4L4 16z" /> : <path d="M12 5v14M5 12h14" />}
@@ -1847,9 +1691,13 @@ function Editor({
       <form
         ref={formRef}
         className="flex min-w-0 flex-col gap-6 md:gap-4"
+        style={{ minHeight: wide && viewH ? viewH : undefined }}
         onSubmit={(e) => {
           e.preventDefault()
           if (searching) return
+          // novi stih: Enter vodi korak dalje, čuva se tek na stilu
+          if (!initial && step < 1) return next()
+          if (!ok0) return go(0)
           onSave(d)
         }}
       >
@@ -1869,7 +1717,51 @@ function Editor({
             </button>
           </p>
         )}
+        {/* koraci — slobodno se skače, urađen korak dobije kvačicu */}
+        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-1" role="tablist">
+          {EDIT_STEPS.map(([k, label], i) => {
+            const on = step === i
+            const done = !on && i === 0 && ok0
+            return (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                data-step={k}
+                onClick={() => go(i)}
+                className="flex h-10 min-w-0 items-center justify-center gap-2 rounded-xl text-[11px] font-medium uppercase tracking-[0.16em] transition-colors hover:text-white"
+                style={{ background: on ? 'rgba(201,169,110,0.12)' : undefined, color: on ? BRAND.gold : 'rgba(255,255,255,0.55)' }}
+              >
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] tabular-nums tracking-normal"
+                  style={{ borderColor: on || done ? `${BRAND.gold}99` : 'rgba(255,255,255,0.18)' }}
+                >
+                  {done ? (
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={BRAND.gold} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="m5 12.5 4.5 4.5L19 7.5" />
+                    </svg>
+                  ) : (
+                    i + 1
+                  )}
+                </span>
+                <span className="truncate">{label}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={step}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="flex flex-col gap-6 md:gap-5"
+        >
         {/* stih — veliko polje u slovima stiha, s brojačima ispod */}
+        {step === 0 && (
         <label className="block">
           <span className={labelCls}>
             Stih <span className="normal-case tracking-normal text-white/30">— novi red kako se pjeva</span>
@@ -1897,17 +1789,10 @@ function Editor({
             <span style={{ color: chars > 110 ? '#fda4af' : 'rgba(255,255,255,0.4)' }}>{chars}/110 znakova</span>
           </span>
         </label>
+        )}
 
-        {/* gotovi stilovi — tek kad ima šta da se dizajnira, bar 6 slova stiha */}
-        <AnimatePresence initial={false}>
-          {d.text.replace(/\s+/g, '').length >= 6 && (
-            <motion.div key="designer" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-              <VerseDesigner value={d.font} text={d.text} mood={d.mood} onChange={(font) => setD({ ...d, font }, 'font')} />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* pjesma */}
+        {/* pjesma — ispod stiha, isti korak */}
+        {step === 0 && (
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
           <label className="col-span-2 block md:col-span-1">
             <span className={labelCls}>Pjesma</span>
@@ -2067,11 +1952,23 @@ function Editor({
             />
           )}
         </div>
+        )}
 
-        {/* raspoloženje — pločice u bojama ekrana koji će stih dobiti */}
+        {/* stil: slova i boje stiha, pa pozadina */}
+        {step === 1 && (
+          <VerseDesigner value={d.font} text={d.text} mood={d.mood} onChange={(font) => setD({ ...d, font }, 'font')} />
+        )}
+        {/* pozadina — pločice u bojama ekrana koji će stih dobiti */}
+        {step === 1 && (
         <div>
-          <p className={labelCls}>Stil</p>
-          {/* kratki nazivi (Velvet, Sepia…) — tri u redu, i sa sedamnaest stilova izbor ostaje pregledan */}
+          {/* naslov kao Font i Boja u dizajneru iznad */}
+          <p className="flex items-baseline gap-2">
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.18em]" style={{ color: BRAND.gold }}>
+              Pozadina
+            </span>
+            <span className="text-[11px] text-white/45">{MOODS[d.mood]?.label}</span>
+          </p>
+          {/* kratki nazivi (Velvet, Sepia…) — tri u redu, šest redova */}
           <div className="mt-2 grid grid-cols-3 gap-2">
             {MOOD_KEYS.map((k) => {
               const m = MOODS[k]
@@ -2097,33 +1994,56 @@ function Editor({
             })}
           </div>
         </div>
-
-        {/* dok se traži link ili tekst pjesme, stih čeka — da ne ode bez teksta */}
-        <div className="mt-auto flex flex-col gap-2">
-        <button
-          type="submit"
-          disabled={busy || searching}
-          data-save
-          className="flex h-12 items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold text-black disabled:opacity-50"
-          style={{ background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})` }}
-        >
-          {searching && !busy && <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-black border-t-transparent" aria-hidden />}
-          {busy ? 'Čuvam…' : searching ? 'Tražim link…' : initial ? 'Sačuvaj izmjene' : 'Dodaj stih'}
-        </button>
-        {onArchive && (
-          <button
-            type="button"
-            onClick={onArchive}
-            disabled={busy}
-            data-archive
-            className="flex h-11 items-center justify-center gap-2 rounded-2xl border border-white/10 text-[13px] text-white/55 transition-colors hover:border-rose-300/30 hover:bg-rose-300/[0.05] hover:text-rose-100 disabled:opacity-40"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4" />
-            </svg>
-            Arhiviraj stih
-          </button>
         )}
+        </motion.div>
+        </AnimatePresence>
+
+        {/* nazad · dalje · čuvanje; dok se traži link, stih čeka — da ne ode bez teksta */}
+        <div className="mt-auto flex gap-2 pt-1">
+          {step > 0 && (
+            <button
+              type="button"
+              onClick={() => go(step - 1)}
+              aria-label="Prethodni korak"
+              data-prev
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="m14.5 18-6-6 6-6" />
+              </svg>
+            </button>
+          )}
+          {step < 1 && (
+            <button
+              type="button"
+              onClick={next}
+              disabled={!okText || searching}
+              data-next
+              className={`flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold transition-colors disabled:opacity-50 ${initial ? 'border border-white/10 bg-white/[0.04] text-white/80 hover:bg-white/10' : 'text-black'}`}
+              style={initial ? undefined : { background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})` }}
+            >
+              {/* novi stih: dok se traži link, ovdje se vidi (u uređivanju je to na čuvanju) */}
+              {searching && !initial && <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-black border-t-transparent" aria-hidden />}
+              {searching && !initial ? 'Tražim link…' : 'Dalje'}
+              {!(searching && !initial) && (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="m9.5 18 6-6-6-6" />
+                </svg>
+              )}
+            </button>
+          )}
+          {(initial || step === 1) && (
+            <button
+              type="submit"
+              disabled={busy || searching}
+              data-save
+              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold text-black disabled:opacity-50"
+              style={{ background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})` }}
+            >
+              {searching && !busy && <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-black border-t-transparent" aria-hidden />}
+              {busy ? 'Čuvam…' : searching ? 'Tražim link…' : initial ? 'Sačuvaj izmjene' : 'Dodaj stih'}
+            </button>
+          )}
         </div>
       </form>
       <AnimatePresence>
@@ -2143,10 +2063,17 @@ function Editor({
   )
 }
 
+/** koraci forme stiha (data-step za prezentaciju) */
+const EDIT_STEPS = [
+  ['stih', 'Stih i pjesma'],
+  ['stil', 'Stil'],
+] as const
+
 /**
  * Stanje s historijom za nazad / naprijed. Izmjene istog polja u kratkom
  * razmaku (kucanje, povlačenje klizača) su jedan korak, ne slovo po slovo.
  */
+
 /* ── nesačuvana forma (localStorage) — po stihu, i jedna za novi ── */
 
 const draftKey = (id?: string) => `stih-dana:nacrt:${id ?? 'novi'}`
@@ -2192,93 +2119,6 @@ function useHistory<T>(initial: T) {
         setH((s) => (s.future.length ? { past: [...s.past, s.now], now: s.future[0], future: s.future.slice(1), key: '', at: 0 } : s)),
     }),
     [h],
-  )
-}
-
-/** Potvrda u stilu aplikacije — umjesto sistemskog `confirm()`. */
-function Confirm({
-  title,
-  children,
-  confirmLabel,
-  tone = 'default',
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  title: string
-  children: React.ReactNode
-  confirmLabel: string
-  tone?: 'default' | 'danger'
-  busy: boolean
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onCancel()
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
-  }, [onCancel])
-  return (
-    <motion.div
-      className="fixed inset-0 z-[130] flex items-center justify-center px-5"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-    >
-      <button aria-label="Odustani" className="absolute inset-0 bg-black/70 backdrop-blur-md" onClick={onCancel} />
-      <motion.div
-        role="alertdialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative w-full max-w-sm overflow-hidden rounded-[26px] border border-white/10 p-6 shadow-2xl"
-        style={{ background: `radial-gradient(120% 60% at 50% 0%, ${BRAND.gold}14, transparent 60%), #0f0e0d` }}
-        initial={{ scale: 0.94, y: 8 }}
-        animate={{ scale: 1, y: 0 }}
-        exit={{ scale: 0.96, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-      >
-        {/* ikonica i naslov u istom redu */}
-        <div className="mb-4 flex items-center gap-3">
-          <span
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border"
-            style={{
-              borderColor: tone === 'danger' ? 'rgba(253,164,175,0.35)' : `${BRAND.gold}55`,
-              color: tone === 'danger' ? '#fda4af' : BRAND.gold,
-              background: tone === 'danger' ? 'rgba(253,164,175,0.08)' : `${BRAND.gold}14`,
-            }}
-            aria-hidden
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4" />
-            </svg>
-          </span>
-          <p className="text-[1.2rem] text-white/95" style={{ fontFamily: 'var(--font-serif), serif' }}>
-            {title}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-4">{children}</div>
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          <button
-            onClick={onCancel}
-            className="h-11 rounded-2xl border border-white/10 text-[13px] text-white/75 transition-colors hover:bg-white/5"
-          >
-            Odustani
-          </button>
-          <button
-            onClick={onConfirm}
-            disabled={busy}
-            className="h-11 rounded-2xl text-[13px] font-semibold disabled:opacity-50"
-            style={
-              tone === 'danger'
-                ? { background: '#e4475f', color: '#fff' }
-                : { background: `linear-gradient(180deg, #E2CFA6, ${BRAND.gold})`, color: '#14100A' }
-            }
-          >
-            {busy ? 'Čekaj…' : confirmLabel}
-          </button>
-        </div>
-      </motion.div>
-    </motion.div>
   )
 }
 

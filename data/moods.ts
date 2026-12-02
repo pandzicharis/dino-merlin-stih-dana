@@ -329,6 +329,23 @@ export const MOODS = {
     grain: 0.32,
     vignette: 0.52,
   },
+  // Neretva — duboki smaragd rijeke, svijetli žad
+  neretva: {
+    label: 'Neretva',
+    gradient: ['#0C1514', '#16302D', '#234B46'],
+    accent: '#A8E0D0',
+    text: '#F2FBF8',
+    speed: 0.8,
+    drift: 38,
+    bloom: 0.55,
+    figure: 0.15,
+    blend: 'screen',
+    focus: '50% 10%',
+    sweep: true,
+    notes: 5,
+    grain: 0.32,
+    vignette: 0.52,
+  },
 } as const satisfies Record<string, MoodStyle>
 
 export type Mood = keyof typeof MOODS

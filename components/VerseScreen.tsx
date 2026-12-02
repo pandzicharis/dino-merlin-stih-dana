@@ -128,9 +128,10 @@ export function VerseScreen({
           compact
             ? 'flex min-h-[260px] flex-col justify-between p-5'
             : `relative flex min-h-[100dvh] flex-col justify-between px-6 pt-[max(3rem,calc(var(--sat)+1.75rem))] ${
-                // telefon: dno nosi donja traka (s razmakom za početni ekran iPhonea)
-                OVERRIDE_ON ? 'dev-pad pb-12' : wide ? 'pb-[max(2.5rem,calc(env(safe-area-inset-bottom)+0.5rem))]' : 'pb-0'
-              }`
+                // telefon: dno nosi donja traka (s razmakom za početni ekran iPhonea), do same ivice;
+                // localhost: sve se digne za visinu razvojne trake (--dev-bar), inače kao na produkciji
+                wide ? 'pb-[calc(max(2.5rem,calc(env(safe-area-inset-bottom)+0.5rem))+var(--dev-bar,0px))]' : 'pb-[var(--dev-bar,0px)]'
+              }${OVERRIDE_ON ? ' dev-pad' : ''}`
         }
       >
         {/* zaglavlje — potpis i Magaza gore lijevo (bez crte između) */}

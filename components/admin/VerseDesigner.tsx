@@ -6,7 +6,7 @@ import { MOODS, type Mood } from '@/data/moods'
 import { VERSE_FONTS, normalize, stringifyFont, styleCss, verseWords, type VerseFont, type VerseLook, type WordStyle } from '@/lib/fonts'
 
 /**
- * Stil stiha u dva izbora: dizajn (pločice kao za font — riječ u fontu stila) i boje
+ * Stil stiha u dva izbora: dizajn (pločica s nazivom u fontu stila) i boje
  * (gotove kombinacije slova i naglaska). Dizajn se
  * složi sam za ovaj stih: jedan red ima jedan stil za cijeli red, a u više
  * redova jedan red je naglašen (zadnji, ili prvi kod naslovnih).
@@ -139,16 +139,12 @@ export function VerseDesigner({
     if (was.rows !== rows && was.pick && !known.has(value) && build(was.pick, was.rows) === value) onChange(build(was.pick, rows))
   })
 
-  // uzorak na pločicama: prva riječ stiha (kratka), inače "Aa"
-  const first = rows.flat()[0]?.replace(/[.,!?…:;]+$/, '')
-  const sample = first && first.length <= 9 ? first : 'Aa'
-  // riječ u stilu naglašenog reda, u izabranim bojama
-  const c = COLORS.find((x) => x.id === base.c) ?? COLORS[0]
-  const face = ({ accent, ...x }: Part): CSSProperties => ({
+  // naziv stila u fontu naglašenog reda, uvijek bijelo — boje su ispod
+  const face = (x: Part): CSSProperties => ({
     fontFamily: 'var(--font-serif), ui-serif, Georgia, serif',
     fontVariationSettings: "'wght' 400, 'opsz' 144, 'SOFT' 30, 'WONK' 0",
     ...styleCss(normalize({ ...x, size: undefined, bold: x.bold && VERSE_FONTS[x.font].bold })),
-    color: accent ? (c.accent ? `#${c.accent}` : m.accent) : c.text ? `#${c.text}` : m.text,
+    color: '#fff',
   })
   const head = 'text-[10.5px] font-semibold uppercase tracking-[0.18em]'
 
@@ -156,7 +152,7 @@ export function VerseDesigner({
     <div data-designer className="overflow-hidden rounded-2xl border border-white/[0.07] bg-black/25">
       <div className="flex items-center gap-2 px-3 pb-2 pt-2.5">
         <span className={`flex-1 ${head}`} style={{ color: BRAND.gold }}>
-          Stil
+          Font
         </span>
         <button
           type="button"
@@ -168,8 +164,8 @@ export function VerseDesigner({
         </button>
       </div>
 
-      {/* dizajni — pločice kao za font: riječ u fontu naglašenog reda, s izabranim bojama i slovima */}
-      <div className="grid grid-cols-3 gap-1 px-2 pb-2.5 sm:grid-cols-4">
+      {/* dizajni — pločica s nazivom stila u njegovom fontu i izabranim bojama */}
+      <div className="grid grid-cols-4 gap-1.5 px-2 pb-2.5">
         {PRESETS.map((p) => {
           const on = cur?.p === p.id
           return (
@@ -179,17 +175,16 @@ export function VerseDesigner({
               data-edit-preset={p.id}
               onClick={() => pick({ p: p.id })}
               aria-pressed={on}
-              title={p.label}
-              className="flex h-[52px] min-w-0 flex-col items-center overflow-hidden rounded-lg border px-1.5 pb-1 pt-0.5 transition-colors"
+              aria-label={p.label}
+              className="flex h-12 min-w-0 items-center overflow-hidden rounded-xl border px-2 transition-colors"
               style={{
                 borderColor: on ? BRAND.gold : 'rgba(255,255,255,0.08)',
-                background: on ? `${BRAND.gold}26` : 'rgba(0,0,0,0.3)',
+                background: on ? `${BRAND.gold}1f` : 'rgba(0,0,0,0.3)',
               }}
             >
-              <Fit k={`${p.id}-${base.c}`} style={{ ...face(p.hi), ...(p.look?.case === 'upper' ? { textTransform: 'uppercase' } : {}), paddingInline: undefined }}>
-                {sample}
+              <Fit k={p.id} max={19} style={{ ...face(p.hi), ...(p.look?.case === 'upper' ? { textTransform: 'uppercase' } : {}), paddingInline: undefined }}>
+                {p.label}
               </Fit>
-              <span className={`text-[8.5px] uppercase tracking-[0.1em] ${on ? 'text-white' : 'text-white/40'}`}>{p.label}</span>
             </button>
           )
         })}
@@ -199,7 +194,7 @@ export function VerseDesigner({
       <div className="border-t border-white/[0.06] px-3 py-2.5">
         <div className="mb-2 flex items-baseline gap-2">
           <span className={head} style={{ color: BRAND.gold }}>
-            Boje
+            Boja
           </span>
           <span className="text-[11px] text-white/45">{COLORS.find((c) => c.id === cur?.c)?.label}</span>
         </div>
@@ -233,11 +228,11 @@ export function VerseDesigner({
 }
 
 /**
- * Riječ najveća koja stane u svoj okvir — po stvarnom obrisu slova (canvas
- * measureText), ne po kutiji fonta: i pisana slova s dugim potezima stanu, a
- * kratka riječ ispuni okvir. Obris se i centrira. Iznova kad se font učita.
+ * Riječ najveća koja stane u svoj okvir (najviše `max` px) — po stvarnom obrisu
+ * slova (canvas measureText), ne po kutiji fonta: i pisana slova s dugim
+ * potezima stanu. Obris se i centrira. Iznova kad se font učita.
  */
-function Fit({ k, style, children }: { k: string; style: CSSProperties; children: string }) {
+function Fit({ k, max, style, children }: { k: string; max: number; style: CSSProperties; children: string }) {
   const box = useRef<HTMLSpanElement>(null)
   const txt = useRef<HTMLSpanElement>(null)
   const [fit, setFit] = useState<{ size: number; dx: number; dy: number } | null>(null)
@@ -253,7 +248,7 @@ function Fit({ k, style, children }: { k: string; style: CSSProperties; children
       const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight
       const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent
       if (!w || !h || !b.clientWidth) return
-      const z = Math.min((b.clientWidth * 0.9) / w, (b.clientHeight * 0.84) / h)
+      const z = Math.min((b.clientWidth * 0.92) / w, (b.clientHeight * 0.8) / h, max / 100)
       // red visine 1em: osnovna linija je gdje je browser stavi, pa se obris pomjeri na sredinu
       const base = (100 - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent
       const dy = 50 - base - (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2
@@ -269,9 +264,9 @@ function Fit({ k, style, children }: { k: string; style: CSSProperties; children
       ro.disconnect()
       document.fonts?.removeEventListener('loadingdone', run)
     }
-  }, [k, children])
+  }, [k, max, children])
   return (
-    <span ref={box} className="flex min-h-0 w-full flex-1 items-center justify-center">
+    <span ref={box} className="flex h-full min-w-0 w-full items-center justify-center">
       <span
         ref={txt}
         className="inline-block whitespace-nowrap"

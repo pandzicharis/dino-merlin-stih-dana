@@ -4,7 +4,7 @@ import { CAN_FETCH, readAlias, readDurations } from '@/lib/audio-files'
 import { audioFile } from '@/lib/audio-name'
 import { readCatalog } from '@/lib/catalog'
 import { OWN_AUDIO } from '@/lib/flags'
-import { readLyrics, setLyricsOffset, setLyricsOk, storeLyrics, type StoredLyrics } from '@/lib/lyrics-store'
+import { readLyrics, setLyricsOffset, storeLyrics, type StoredLyrics } from '@/lib/lyrics-store'
 import { albumSong, siteSongs, sitePicks } from '@/lib/dino-site'
 import { coverOf, type LyricsSong } from '@/lib/song-lyrics'
 import STORED from '@/data/lyrics.json'
@@ -60,7 +60,7 @@ export async function GET(req: Request) {
   for (const [k, l] of Object.entries(stored)) {
     if (seen.has(k)) continue
     const v = cat.verses.find((x) => audioFile(x.song, alias) === k)
-    songs.push({ song: v?.song ?? l.title, title: l.title, album: v?.album ?? '', ...(v?.year ? { year: v.year } : {}), ...(l.youtube ? { youtube: l.youtube } : {}), lines: l.lines, timed: l.synced?.length ?? 0, cover: coverOf(l.lines, l.synced), verses: count.get(k) ?? 0, ...(typeof l.ok === 'boolean' ? { ok: l.ok } : {}) })
+    songs.push({ song: v?.song ?? l.title, title: l.title, album: v?.album ?? '', ...(v?.year ? { year: v.year } : {}), ...(l.youtube ? { youtube: l.youtube } : {}), lines: l.lines, timed: l.synced?.length ?? 0, cover: coverOf(l.lines, l.synced), verses: count.get(k) ?? 0 })
   }
   return NextResponse.json({ songs }, { headers: head })
 }
@@ -75,18 +75,10 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   if (!(await isAdmin())) return NextResponse.json({ error: 'Niste prijavljeni.' }, { status: 401 })
-  const body = (await req.json().catch(() => null)) as { song?: string; offset?: number; ok?: boolean | null } | null
+  const body = (await req.json().catch(() => null)) as { song?: string; offset?: number } | null
   const song = String(body?.song ?? '').trim().slice(0, 120)
 
   if (!song) return NextResponse.json({ error: 'Nedostaje naziv pjesme.' }, { status: 400 })
-
-  // pregled pjesme (Pjesme): u redu / ne valja / nepregledano — samo lokalno, uz data/lyrics.json
-  if (body && 'ok' in body) {
-    if (!CAN_FETCH) return NextResponse.json({ error: 'Pregled ide lokalno.' }, { status: 409 })
-    const ok = typeof body.ok === 'boolean' ? body.ok : undefined
-    await setLyricsOk(audioFile(song, await readAlias()), ok)
-    return NextResponse.json({ ok: ok ?? null })
-  }
 
   // pomak teksta (sekunde, + = ranije) — lokalno odmah, na produkciji preko GitHuba
   if (body && 'offset' in body) {

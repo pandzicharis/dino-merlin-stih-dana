@@ -218,9 +218,6 @@ html[data-os='android'] .os-grabber {
 html[data-deck] .dev-bar {
   display: none;
 }
-html[data-deck] .dev-pad {
-  padding-bottom: max(2.5rem, calc(env(safe-area-inset-bottom) + 0.5rem));
-}
 
 ::selection {
   background: rgba(255, 255, 255, 0.18);
@@ -388,10 +385,6 @@ html[data-sheet] main .hdr-btn[data-live]::after {
 /* localhost: mini plejer pluta iznad razvojne trake (--dev-bar); donji razmak je pb-16 */
 .dev-pad .peek-space {
   height: 102px;
-}
-/* localhost: razvojna traka ne prekriva gramofon — dno ekrana počinje iznad nje */
-html .dev-pad {
-  padding-bottom: calc(2rem + var(--dev-bar, 0px));
 }
 html[data-deck] .dev-pad .peek-space {
   height: calc(90px + max(12px, env(safe-area-inset-bottom, 0px)));

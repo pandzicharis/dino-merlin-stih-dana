@@ -26,7 +26,7 @@ export function PageShell({
   icon?: React.ReactNode
   back?: string | null
   right?: React.ReactNode
-  /** linkovi na sredini zaglavlja (na telefonu ispod naslova) */
+  /** linkovi na sredini zaglavlja (na telefonu donja traka sa znakovima) */
   nav?: React.ReactNode
   children: React.ReactNode
   wide?: boolean
@@ -36,7 +36,9 @@ export function PageShell({
     <div className="relative isolate min-h-dvh">
       <Backdrop />
 
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-black/40 backdrop-blur-xl">
+      <header className="sticky top-0 z-30">
+        {/* staklo u svom sloju: zamućenje na samom zaglavlju bi zarobilo donju traku (fixed) u njemu */}
+        <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 border-b border-white/[0.06] bg-black/40 backdrop-blur-xl" />
         <div
           className={`mx-auto flex flex-wrap items-center gap-x-4 gap-y-3 px-5 pb-3 pt-[max(0.9rem,var(--sat))] ${wide ? 'max-w-5xl' : 'max-w-xl'}`}
         >
@@ -66,8 +68,11 @@ export function PageShell({
             </div>
           </div>
           {nav && (
-            <nav className="no-scrollbar order-last -mx-5 w-[calc(100%+2.5rem)] overflow-x-auto px-5 md:order-none md:mx-0 md:w-auto md:px-0">
-              <div className="mx-auto flex w-max items-center gap-1">{nav}</div>
+            <nav
+              aria-label="Meni"
+              className="fixed inset-x-0 bottom-0 border-t border-white/[0.06] bg-black/55 px-3 pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-0.5rem))] pt-2.5 backdrop-blur-xl md:static md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
+            >
+              <div className="mx-auto flex max-w-xl items-stretch md:w-max md:items-center md:gap-1">{nav}</div>
             </nav>
           )}
           {/* s linkovima: desna strana široka kao lijeva, da linkovi stoje tačno na sredini */}
@@ -75,7 +80,9 @@ export function PageShell({
         </div>
       </header>
 
-      <main className={`relative mx-auto px-5 pb-[max(3rem,env(safe-area-inset-bottom))] pt-6 ${wide ? 'max-w-5xl' : 'max-w-xl'}`}>
+      <main
+        className={`relative mx-auto px-5 pt-6 ${nav ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-[max(3rem,env(safe-area-inset-bottom))]' : 'pb-[max(3rem,env(safe-area-inset-bottom))]'} ${wide ? 'max-w-5xl' : 'max-w-xl'}`}
+      >
         {children}
       </main>
     </div>
