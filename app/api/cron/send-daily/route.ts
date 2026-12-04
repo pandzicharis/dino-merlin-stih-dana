@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import webpush from 'web-push'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import { SEND_HOUR, TZ, hourInTz, todayInTz } from '@/lib/date'
+import { DAY_START_MIN, SEND_HOUR, TZ, hourInTz, todayInTz } from '@/lib/date'
 import { INVITE } from '@/lib/notify'
 import { PROBA_PATH, bypassHeaders, isOznaka, probaDay, probaHour, probaOn } from '@/lib/proba'
 import { addTally, emptyTally, sendAll, type Row, type SendResult, type Store, type Tally } from '@/lib/push-send'
@@ -249,12 +249,13 @@ export async function POST(req: Request) {
   // podne po sarajevskom satu — ljeti i zimi isto (vidi gore)
   if (!workerRun && !force && !dry && q.get('now') !== '1') {
     const h = fakeHour ?? hourInTz()
-    // par minuta ranije je isto podne — okidač čiji sat malo žuri ne preskoči dan
+    // par minuta ranije je isto podne — okidač čiji sat malo žuri ne preskoči
+    // dan; aplikacija od tog trenutka već ima novi dan stiha (DAY_START_MIN)
     const m =
       fakeHour !== null
         ? 0
         : Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, minute: '2-digit' }).format(new Date()))
-    const early = h === SEND_HOUR - 1 && m >= 55
+    const early = h * 60 + m >= DAY_START_MIN && h < SEND_HOUR
     if (!early && (h < SEND_HOUR || h > SEND_HOUR + 2)) {
       return NextResponse.json({ skipped: `U Sarajevu je ${h}h — obavijest ide u ${SEND_HOUR}h`, due: 0 })
     }

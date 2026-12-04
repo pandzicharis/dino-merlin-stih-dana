@@ -46,16 +46,24 @@ function subscribeToday(cb: () => void) {
   }
   schedule()
 
+  // stigla obavijest (service worker javi otvorenoj aplikaciji) — novi dan
+  // je počeo i kad je tajmer prispavan; inače tombola izvuče jučerašnji stih
+  const onMessage = (e: MessageEvent) => {
+    if (e.data?.type === 'stihdana:izvuci') cb()
+  }
+
   window.addEventListener('focus', cb)
   document.addEventListener('visibilitychange', cb)
+  navigator.serviceWorker?.addEventListener('message', onMessage)
   return () => {
     clearTimeout(timer)
     window.removeEventListener('focus', cb)
     document.removeEventListener('visibilitychange', cb)
+    navigator.serviceWorker?.removeEventListener('message', onMessage)
   }
 }
 
-/** Dan stiha koji aplikacija smatra današnjim — mijenja se u 12:00 u Sarajevu. */
+/** Dan stiha koji aplikacija smatra današnjim — mijenja se u 11:55 u Sarajevu (obavijest u 12). */
 export function useToday(serverDate: string): string {
   return useSyncExternalStore(subscribeToday, verseDayInTz, () => serverDate)
 }

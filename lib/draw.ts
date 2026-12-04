@@ -22,6 +22,8 @@ const hasSong = (v: Verse) => (OWN_AUDIO ? playable(v) : Boolean(youtubeId(v.you
  *   špil      nasumično, ali bez ponavljanja: dok ne prođeš kroz sve aktivne
  *             stihove, nijedan se ne vrati. Onda novi krug, a zadnjih
  *             nekoliko iz starog ne mogu odmah opet.
+ *   novi      stih koji ovaj uređaj nikad nije izvukao (dodan u katalog) je
+ *             prvi na redu.
  *   pjesma    ni ista pjesma (drugi stih iz nje) ne dolazi skoro opet:
  *             pjesma iz zadnjih SONG_GAP dana čeka, i preko granice kruga
  *             (ostanu li u krugu samo takve, odmah kreće novi), a drugi stih
@@ -136,21 +138,26 @@ function next(days: State['days'], past: string[], pool: string[], byId: Map<str
   // pjesme iz zadnjih SONG_GAP dana (najviše pola svih pjesama) čekaju
   const gap = Math.min(SONG_GAP, Math.floor(new Set(pool.map(song)).size / 2))
   const lately = new Set(gap ? past.slice(-gap).map((d) => song(days[d].id)) : [])
-  const last = past.length ? days[past[past.length - 1]] : undefined
-  const rOf = (d: string) => days[d].r ?? 0
-  let r = last?.r ?? 0
+  // krug svakog dana: dan bez kruga (iz vremena kalendara) ili s manjim od
+  // prethodnog nastavlja krug prije sebe — kalendar ne prekida špil, inače
+  // se vrate stihovi koji su u krugu već bili
+  const rs: number[] = []
+  for (const d of past) rs.push(Math.max(days[d].r ?? 0, rs.length ? rs[rs.length - 1] : 0))
+  let r = rs.length ? rs[rs.length - 1] : 0
   // ovaj krug: od zadnjeg dana unazad, dok je krug isti; i prošli prije njega
   const round = new Set<string>()
   const prev = new Set<string>()
   let i = past.length - 1
-  for (; i >= 0 && rOf(past[i]) === r; i--) round.add(days[past[i]].id)
-  for (; i >= 0 && rOf(past[i]) === r - 1; i--) prev.add(days[past[i]].id)
+  for (; i >= 0 && rs[i] === r; i--) round.add(days[past[i]].id)
+  for (; i >= 0 && rs[i] === r - 1; i--) prev.add(days[past[i]].id)
+  // nikad izvučen na ovom uređaju — novi stih u katalogu ide prvi
+  const ever = new Set(past.map((d) => days[d].id))
   let cand = pool.filter((id) => !round.has(id) && !lately.has(song(id)))
   if (cand.length) {
     // drugi stih pjesme iz ovog kruga tek kad ostalih pjesama nestane, a
     // preskočeni u prošlom krugu (pjesma im je bila nedavno) su prvi na redu
     const played = new Set([...round].map(song))
-    for (const keep of [(id: string) => !played.has(song(id)), (id: string) => !prev.has(id)]) {
+    for (const keep of [(id: string) => !ever.has(id), (id: string) => !played.has(song(id)), (id: string) => !prev.has(id)]) {
       const pick = cand.filter(keep)
       if (pick.length) cand = pick
     }

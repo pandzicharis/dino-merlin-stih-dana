@@ -11,6 +11,7 @@ import { AUTOPLAY } from '@/lib/player'
 import { isFirstVerse } from '@/lib/text'
 import { clearBadge, clearPushMark, hasPushMark, reportSeen } from '@/lib/push-client'
 import { cover, handledToday, markHandled, markUsed, mayWait, uncover } from '@/lib/cekaj'
+import { getActiveDate } from '@/lib/date'
 import { MOODS } from '@/data/moods'
 import { VerseScreen } from './VerseScreen'
 import { DevDateBar } from './DevDateBar'
@@ -149,6 +150,9 @@ export function DailyVerse({
     let busy = false
     const check = async () => {
       if (busy || document.visibilityState !== 'visible') return
+      // datum je zastario (prispavan tajmer, povratak iz pozadine): novi dan
+      // stiha još nije u renderu — provjera ide ponovo s njim, ne tombola starog
+      if (getActiveDate() !== date) return
       busy = true
       try {
         if (!(await hasPushMark())) {

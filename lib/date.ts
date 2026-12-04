@@ -24,12 +24,30 @@ export const EPOCH = '2026-01-01'
  */
 export const SEND_HOUR = 12
 
+/**
+ * Dan stiha počinje par minuta prije SEND_HOUR — tačno kad ruta za slanje
+ * smije poslati obavijest (okidač čiji sat malo žuri). Inače bi obavijest u
+ * 11:5x otvorila tombolu jučerašnjeg stiha: isti stih "ponovo".
+ */
+export const EARLY_MIN = 5
+/** Minuta u danu (sarajevski sat) od koje važi novi dan stiha: 11:55. */
+export const DAY_START_MIN = SEND_HOUR * 60 - EARLY_MIN
+
 /** "12:00h" — za ispis na ekranu. */
 export const SEND_TIME = `${String(SEND_HOUR).padStart(2, '0')}:00h`
 
 /** Današnji datum u Sarajevu, format YYYY-MM-DD. Radi i na serveru i u browseru. */
 export function todayInTz(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(now)
+}
+
+/** Minuta u danu (0–1439) u Sarajevu. */
+export function minuteOfDayInTz(now: Date = new Date()): number {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(now)
+    .split(':')
+    .map(Number)
+  return h * 60 + m
 }
 
 /** Sat (0–23) u Sarajevu. */
@@ -44,7 +62,7 @@ export function hourInTz(now: Date = new Date()): number {
  */
 export function verseDayInTz(now: Date = new Date()): string {
   const today = todayInTz(now)
-  return hourInTz(now) < SEND_HOUR ? addDays(today, -1) : today
+  return minuteOfDayInTz(now) < DAY_START_MIN ? addDays(today, -1) : today
 }
 
 /**
@@ -81,7 +99,7 @@ function tzOffsetMs(at: Date, tz: string): number {
 }
 
 /**
- * Koliko milisekundi do sljedećeg dana stiha — do idućih 12:00 u Sarajevu.
+ * Koliko milisekundi do sljedećeg dana stiha — do idućih 11:55 u Sarajevu.
  *
  * Dva puta godišnje, oko prelaska na ljetno vrijeme, zna promašiti za sat.
  * To nije problem: ko god ovo koristi ponovo pita `verseDayInTz()` kad
@@ -90,7 +108,7 @@ function tzOffsetMs(at: Date, tz: string): number {
 export function msUntilNextDay(now: Date = new Date()): number {
   const DAY = 86_400_000
   const local = now.getTime() + tzOffsetMs(now, TZ)
-  const noon = Math.floor(local / DAY) * DAY + SEND_HOUR * 3_600_000
+  const noon = Math.floor(local / DAY) * DAY + DAY_START_MIN * 60_000
   return noon > local ? noon - local : noon + DAY - local
 }
 
