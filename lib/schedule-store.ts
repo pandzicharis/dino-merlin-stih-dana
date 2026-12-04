@@ -98,3 +98,18 @@ export async function keepToday(): Promise<void> {
     console.error('[schedule]', (e as Error).message)
   }
 }
+
+/**
+ * Nov stih ide prvi slobodan dan od sutra, kao izbor — umetnut, pa krug
+ * poslije nastavi gdje je stao. Ne čeka da krug dođe do kraja kataloga. Ne uspije li — stih je svejedno dodan.
+ */
+export async function queueNew(id: string): Promise<void> {
+  try {
+    const plan = await readPlan()
+    let day = addDays(verseDayInTz(), 1)
+    while (plan[day]) day = addDays(day, 1)
+    await writePlan({ [day]: { id, m: true } })
+  } catch (e) {
+    console.error('[schedule]', (e as Error).message)
+  }
+}

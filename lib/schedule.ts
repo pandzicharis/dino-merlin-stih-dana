@@ -3,8 +3,10 @@
  * uređaju (lib/draw.ts), bez ijednog upita po posjetiocu.
  *
  *   redom     stihovi idu redom kataloga, krug za krugom — svaki dan sljedeći
- *   izbor     admin za određeni dan izabere stih (kalendar) — taj dan je on, a
- *             dani poslije nastavljaju od njega
+ *   izbor     admin za određeni dan izabere stih (kalendar) — taj dan je on,
+ *             umetnut: krug ne preskoči ništa i nastavi gdje je stao
+ *   novi      dodan stih ide prvi slobodan dan od sutra, kao izbor (`queueNew`) —
+ *             ne čeka da krug dođe do kraja kataloga
  *   danas     izmjena kataloga (novi, arhiviran stih) pomjeri krug tek od
  *             sutra: prije izmjene se današnji stih upiše kao sidro (`keepToday`)
  *
@@ -48,23 +50,32 @@ export function poolOf(verses: ListVerse[]): string[] {
 export const pickable = (verses: ListVerse[]) => new Set(verses.filter((v) => v.active !== false).map((v) => v.id))
 
 /**
- * Stih dana `day`: izbor za taj dan (ako je stih još aktivan); inače nastavak
- * od zadnjeg upisanog dana prije njega; bez ičeg — redom od početka.
+ * Stih dana `day`: izbor za taj dan (ako je stih još aktivan); inače krug od
+ * zadnjeg sidra prije njega, a dani s izborom admina se ne broje (umetnuti
+ * su); bez sidra — redom od početka.
  */
 export function scheduledId(pool: string[], allowed: Set<string>, day: string, plan: Plan): string | undefined {
   const own = plan[day]?.id
   if (own && allowed.has(own)) return own
   const n = pool.length
   if (!n) return undefined
-  const at = daysSinceEpoch(day)
-  for (const k of Object.keys(plan)
+  const before = Object.keys(plan)
     .filter((d) => d < day)
     .sort()
-    .reverse()) {
-    const j = pool.indexOf(plan[k].id)
-    if (j >= 0) return pool[(j + at - daysSinceEpoch(k)) % n]
+  let from: string | undefined
+  let j = 0
+  for (let i = before.length - 1; i >= 0; i--) {
+    const k = before[i]
+    const x = plan[k].m ? -1 : pool.indexOf(plan[k].id)
+    if (x >= 0) {
+      from = k
+      j = x
+      break
+    }
   }
-  return pool[((at % n) + n) % n]
+  const picked = before.filter((d) => (!from || d > from) && plan[d].m && allowed.has(plan[d].id)).length
+  const steps = daysSinceEpoch(day) - (from ? daysSinceEpoch(from) : 0) - picked
+  return pool[(((j + steps) % n) + n) % n]
 }
 
 /** Stih dana za cijelu listu stihova (kalendar, sidro). */
@@ -72,14 +83,14 @@ export function verseOfDay(verses: ListVerse[], day: string, plan: Plan): string
   return scheduledId(poolOf(verses), pickable(verses), day, plan)
 }
 
-/** Plan koji ide uz stranicu: dani od `from` naprijed i zadnji upisan prije — dovoljno za račun. */
+/**
+ * Plan koji ide uz stranicu: dani od `from` naprijed, a prije njih od zadnjeg
+ * sidra (s izborima poslije njega) — dovoljno za račun. Bez sidra — sve.
+ */
 export function trimPlan(plan: Plan, from: string): Plan {
+  const days = Object.keys(plan).sort()
+  const anchor = days.filter((d) => d < from && !plan[d].m).pop()
   const out: Plan = {}
-  let before: string | undefined
-  for (const d of Object.keys(plan)) {
-    if (d >= from) out[d] = plan[d]
-    else if (!before || d > before) before = d
-  }
-  if (before) out[before] = plan[before]
+  for (const d of days) if (!anchor || d >= anchor) out[d] = plan[d]
   return out
 }
