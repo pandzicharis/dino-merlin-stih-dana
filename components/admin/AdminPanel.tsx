@@ -7,7 +7,7 @@ import type { Verse } from '@/data/verses'
 import { MOODS, MOOD_KEYS, type Mood } from '@/data/moods'
 import { ALBUMS, albumOf } from '@/data/albums'
 import { BRAND } from '@/lib/brand'
-import { albumLine, audioSlug, paperText, sameVerse, youtubeId } from '@/lib/text'
+import { albumLine, audioSlug, loose, paperText, sameVerse, youtubeId } from '@/lib/text'
 import { inDeck } from '@/lib/deck'
 import { useWide } from '@/lib/client-store'
 import { verseDayInTz } from '@/lib/date'
@@ -22,7 +22,6 @@ import { VerseSuggest, type SuggestKeys } from './VerseSuggest'
 import type { LyricsSong } from '@/lib/song-lyrics'
 import { SyncModule } from './SyncModule'
 import { StatsModule } from './StatsModule'
-import { CalendarModule } from './CalendarModule'
 import { VerseCard } from './VerseCard'
 import { audioFile } from '@/lib/audio-name'
 // vlastite pjesme (preuzimanje, ♪, "bez pjesme") samo uz prekidač — inače pjesme idu preko YouTubea, a admin sređuje tekst
@@ -83,14 +82,6 @@ const VIEWS: [View, string, React.ReactNode][] = [
     </g>,
   ],
 ]
-
-/** kalendar — raspored stihova po danima */
-const CALENDAR_ICON = (
-  <>
-    <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
-    <path d="M3.5 10h17M8 3v4M16 3v4" />
-  </>
-)
 
 const PRINT_ICON = (
   <>
@@ -160,8 +151,6 @@ export function AdminPanel() {
   const [syncing, setSyncing] = useState(false)
   // statistika: otvaranja, čuvanja, dijeljenja (bez ličnih podataka)
   const [stats, setStats] = useState(false)
-  // kalendar: stihovi idu redom, a admin može izabrati stih za određeni dan
-  const [calendar, setCalendar] = useState(false)
   // sve pjesme sa sajta: tekst, video i vremena redova
   const [printCount, setPrintCount] = useState(0)
   // pregled u uređivanju se učita unaprijed, u pozadini — otvori se odmah
@@ -254,9 +243,6 @@ export function AdminPanel() {
       }
       nav={
         <>
-          <NavLink label="Kalendar" on={calendar} onClick={() => setCalendar(true)} disabled={!data} data-calendar-open>
-            {CALENDAR_ICON}
-          </NavLink>
           <NavLink label="Statistika" on={stats} onClick={() => setStats(true)} disabled={!data} data-stats-open>
             {STATS_ICON}
           </NavLink>
@@ -375,13 +361,6 @@ export function AdminPanel() {
                 }
               >
                 <PrintSlips verses={data.verses} onCount={setPrintCount} />
-              </Sheet>
-            )}
-          </AnimatePresence>
-          <AnimatePresence>
-            {calendar && (
-              <Sheet key="calendar" wide eyebrow="Stihovi" title="Kalendar" icon={CALENDAR_ICON} onClose={() => setCalendar(false)}>
-                <CalendarModule verses={data.verses} flash={flash} />
               </Sheet>
             )}
           </AnimatePresence>
@@ -1483,6 +1462,11 @@ function Editor({
   const lines = d.text.split('\n').map((l) => l.trim()).filter(Boolean)
   const chars = lines.join('\n').length
   const album = albumOf(d.album)
+  // isti stih već u aplikaciji (bilo koja pjesma) i koliko ih je iz ove pjesme i albuma
+  const others = useMemo(() => verses.filter((v) => v.id !== initial?.id), [verses, initial?.id])
+  const dup = loose(d.text) ? others.find((v) => loose(v.text) === loose(d.text)) : undefined
+  const fromSong = d.song.trim() ? others.filter((v) => audioSlug(v.song) === audioSlug(d.song)).length : null
+  const fromAlbum = d.album.trim() ? others.filter((v) => loose(v.album) === loose(d.album)).length : null
   // ono što ide u pregled — isti oblik kao pravi stih
   const preview = useMemo<Verse>(
     () => ({
@@ -1788,6 +1772,12 @@ function Editor({
             </span>
             <span style={{ color: chars > 110 ? '#fda4af' : 'rgba(255,255,255,0.4)' }}>{chars}/110 znakova</span>
           </span>
+          {dup && (
+            <span className="mt-2 flex items-center gap-2 rounded-xl border border-rose-300/25 bg-rose-300/[0.07] px-3 py-2 text-[12px] text-rose-100/85" data-dup>
+              <i className="block h-1.5 w-1.5 shrink-0 rounded-full bg-rose-300" aria-hidden />
+              <span className="min-w-0 truncate">Već postoji · {dup.song}</span>
+            </span>
+          )}
         </label>
         )}
 
@@ -1847,6 +1837,12 @@ function Editor({
               </select>
             </span>
           </label>
+          {(fromSong !== null || fromAlbum !== null) && (
+            <p className="col-span-2 -mt-1 flex flex-wrap gap-x-3 text-[11px] tabular-nums text-white/45" data-counts>
+              {fromSong !== null && <span>Iz pjesme: <b className="font-medium text-white/80">{fromSong}</b></span>}
+              {fromAlbum !== null && <span>Iz albuma: <b className="font-medium text-white/80">{fromAlbum}</b></span>}
+            </p>
+          )}
           <label className="col-span-2 block">
             <span className={labelCls}>
               Opis <span className="normal-case tracking-normal text-white/30">— piše se poslije albuma</span>
@@ -2146,8 +2142,14 @@ function Skeleton() {
             </div>
           </div>
         ))}
+        {/* natpis preko liste, ne ispod nje */}
+        <p className="absolute inset-0 z-10 flex items-center justify-center">
+          <span className="flex items-center gap-2.5 rounded-full border border-white/10 bg-black/60 px-4 py-2 text-[12px] text-white/70 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl">
+            <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2" style={{ borderColor: BRAND.gold, borderTopColor: 'transparent' }} aria-hidden />
+            Učitavam stihove…
+          </span>
+        </p>
       </div>
-      <p className="mt-4 text-center text-[12px] text-white/35">Učitavam stihove…</p>
     </div>
   )
 }

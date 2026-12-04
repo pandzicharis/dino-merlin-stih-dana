@@ -115,10 +115,7 @@ export function StatsModule() {
       </div>
 
       {!cur ? (
-        <p className="flex items-center gap-2 py-10 text-[13px] text-white/50">
-          <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
-          Učitavam statistiku…
-        </p>
+        <StatsSkeleton />
       ) : cur.state === 'off' ? (
         <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-[13px] leading-relaxed text-white/60">
           Statistika se broji u bazi, na produkciji. Lokalno (demo način) je nema.
@@ -199,6 +196,43 @@ export function StatsModule() {
           )}
         </>
       )}
+    </div>
+  )
+}
+
+/** dok stiže: obris pločica, grafikona i lista, a natpis preko njih */
+function StatsSkeleton() {
+  const bar = 'rounded-2xl border border-white/[0.06] bg-white/[0.035]'
+  return (
+    <div className="relative" aria-busy="true" aria-label="Učitavam statistiku">
+      <div className="flex animate-pulse flex-col gap-4" aria-hidden>
+        <div className="grid grid-cols-3 gap-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={`${bar} h-[68px]`} />
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className={`${bar} h-[78px]`} />
+          ))}
+        </div>
+        <div className={`${bar} h-40`} />
+        <div className="grid gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((c) => (
+            <div key={c} className="space-y-1">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-11 rounded-xl bg-white/[0.03]" />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="absolute inset-x-0 top-24 z-10 flex justify-center">
+        <span className="flex items-center gap-2.5 rounded-full border border-white/10 bg-black/60 px-4 py-2 text-[12px] text-white/70 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl">
+          <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2" style={{ borderColor: BRAND.gold, borderTopColor: 'transparent' }} aria-hidden />
+          Učitavam statistiku…
+        </span>
+      </p>
     </div>
   )
 }

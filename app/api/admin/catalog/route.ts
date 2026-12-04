@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { isAdmin } from '@/lib/admin-auth'
 import { CatalogError, mutateCatalog, readCatalog, slugify, validateVerse, writable, type Catalog } from '@/lib/catalog'
-import { keepToday, queueNew } from '@/lib/schedule-store'
 import { sameVerse } from '@/lib/text'
 
 export const runtime = 'nodejs'
@@ -48,11 +47,7 @@ export async function POST(req: Request) {
 
   const bad = (error: string) => NextResponse.json({ error }, { status: 400 })
 
-  // današnji stih ostaje današnji — izmjena pomjeri krug tek od sutra (lib/schedule.ts)
-  await keepToday()
-
   let cat: Catalog
-  let added: string | undefined
   try {
     switch (body.op) {
       case 'add': {
@@ -64,10 +59,7 @@ export async function POST(req: Request) {
           let id = base
           for (let n = 2; c.verses.some((v) => v.id === id); n++) id = `${base}-${n}`
           c.verses.push({ id, ...verse, active: true })
-          added = id
         })
-        // novi stih ide prvi slobodan dan, ne na kraj kruga (lib/schedule.ts)
-        if (added) await queueNew(added)
         break
       }
       case 'update': {

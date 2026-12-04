@@ -567,8 +567,11 @@ function CardFaceView({
   toggle = true,
   cut = SH,
   day,
+  heart = true,
 }: {
   verse: Verse
+  /** srce gore desno (admin karte ga nemaju) */
+  heart?: boolean
   /** datum na karti (admin: pregled karte) — inače dan kad je stih sačuvan */
   day?: string
   o?: number
@@ -702,7 +705,7 @@ function CardFaceView({
               </button>
             )}
             {/* srce — i na raširenoj karti; prati "Sačuvano" ispod stiha (odznačeno — prazno) */}
-            <button
+            {heart && <button
               data-nodrag
               onClick={() => toggleFavorite(verse.id)}
               aria-label={kept ? 'Ukloni iz sačuvanih' : 'Sačuvaj'}
@@ -714,7 +717,7 @@ function CardFaceView({
               <svg width="15" height="15" viewBox="0 0 24 24" fill={kept ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={kept ? 0 : 1.8} strokeLinejoin="round" aria-hidden>
                 <path d="M12 20.5s-7.5-4.6-7.5-10.3A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.6c0 5.7-7.5 10.3-7.5 10.3z" />
               </svg>
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -872,5 +875,6 @@ export const CardFace = memo(
     a.actionsZoom === b.actionsZoom &&
     a.toggle === b.toggle &&
     a.cut === b.cut &&
-    a.day === b.day,
+    a.day === b.day &&
+    a.heart === b.heart,
 )
