@@ -568,8 +568,11 @@ function CardFaceView({
   cut = SH,
   day,
   heart = true,
+  square = false,
 }: {
   verse: Verse
+  /** kocka veličine omota (Zbirka): stih u sredini, pjesma pri dnu, bez mjesta za dugmad */
+  square?: boolean
   /** srce gore desno (admin karte ga nemaju) */
   heart?: boolean
   /** datum na karti (admin: pregled karte) — inače dan kad je stih sačuvan */
@@ -676,7 +679,7 @@ function CardFaceView({
         // zraka od lijeve i desne ivice karte (isto za zaglavlje, stih i gramofon)
         // donji razmak manji — stih sjedne na sredinu karte (iznad naziva pjesme);
         // odsječena karta (`cut`) ima isti raspored — stih ostaje gdje je bio
-        style={{ padding: `26em ${SIDE_PAD}em 60em`, height: actionsZoom || cut < SH ? `${SH}em` : undefined }}
+        style={{ padding: square ? `26em ${SIDE_PAD}em 92em` : `26em ${SIDE_PAD}em 60em`, height: actionsZoom || cut < SH ? `${SH}em` : undefined }}
       >
         {/* zaglavlje — potpis | Magaza, kao na ekranu stiha; desno raširi i srce */}
         <div className="flex items-center justify-between">
@@ -723,7 +726,7 @@ function CardFaceView({
 
         {/* dan kad je sačuvan → stih — datum isti kao na ekranu stiha */}
         {/* razmaci isti kao na ekranu stiha: datum → stih → dugmad (32 / 52) */}
-        <div ref={mid} className="flex flex-1 flex-col items-center justify-center" style={{ ...layer, gap: '32em' }}>
+        <div ref={mid} className="flex flex-1 flex-col items-center justify-center" style={{ ...layer, gap: square ? '24em' : '32em' }}>
           <p
             className="tabular"
             style={{
@@ -753,14 +756,14 @@ function CardFaceView({
             <FitLines cacheKey={`v|${verse.id}|${verse.font ?? ''}|${text}`}>{lines}</FitLines>
           </p>
           {/* radnje stiha — mjesto je i na maloj karti, pa se pri uvećanju ništa ne pomjeri */}
-          <div className="flex items-center justify-center" style={{ height: '44em', marginTop: '20em' }}>
+          {!square && <div className="flex items-center justify-center" style={{ height: '44em', marginTop: '20em' }}>
             {actionsZoom && (
               <div data-nodrag data-big className="flex items-center gap-2.5" style={{ ...layer, zoom: actionsZoom, opacity: 0 }}>
                 <FavoriteButton id={verse.id} accent={m.accent} />
                 <ShareButton verse={verse} accent={m.accent} date={saved} pill />
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* gramofon — samo na raširenoj karti; ne mijenja raspored stiha (apsolutno, pri dnu) */}
@@ -799,7 +802,7 @@ function CardFaceView({
         className="pointer-events-none absolute z-[1] flex flex-col items-center text-center"
         // niže, tik iznad plejera koji prekrije dno karte; preko YouTubea plejera ispod karte
         // nema — malo više, dalje od dna koje se pretapa
-        style={{ ...layer, left: `${SIDE_PAD}em`, right: `${SIDE_PAD}em`, top: `${SH - (OWN_AUDIO ? 120 : 148)}em`, gap: '7em' }}
+        style={{ ...layer, left: `${SIDE_PAD}em`, right: `${SIDE_PAD}em`, ...(square ? { bottom: '30em' } : { top: `${SH - (OWN_AUDIO ? 120 : 148)}em` }), gap: '7em' }}
       >
         <p className="max-w-full truncate font-semibold uppercase" style={{ fontSize: '15em', letterSpacing: '0.18em', color: m.accent }}>
           {verse.song}
@@ -819,7 +822,7 @@ function CardFaceView({
         }`}
         style={{
           ...layer,
-          height: `${cut}em`,
+          height: square ? '100%' : `${cut}em`,
           ...(cut < SH
             ? {
                 maskImage: 'linear-gradient(180deg, #000 0, #000 calc(100% - 150em), transparent calc(100% - 2em))',
@@ -844,7 +847,9 @@ function CardFaceView({
         // odsječena karta (preko YouTubea — ispod nje nema plejera): pretapanje kao gradijent —
         // sve crnje prema dnu (do 85 %), bez pune crne
         style={
-          cut < SH
+          square
+            ? { ...layer, bottom: 0, height: '170em', background: 'linear-gradient(180deg, rgba(12,11,11,0) 0%, rgba(12,11,11,0.45) 55%, rgba(12,11,11,0.8) 100%)' }
+            : cut < SH
             ? {
                 ...layer,
                 top: `${cut - 170}em`,
@@ -876,5 +881,6 @@ export const CardFace = memo(
     a.toggle === b.toggle &&
     a.cut === b.cut &&
     a.day === b.day &&
-    a.heart === b.heart,
+    a.heart === b.heart &&
+    a.square === b.square,
 )

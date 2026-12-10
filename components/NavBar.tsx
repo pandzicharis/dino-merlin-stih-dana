@@ -4,8 +4,8 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { BRAND } from '@/lib/brand'
 
 /**
- * Donja traka na telefonu i tabletu (components/VerseScreen.tsx): Moji stihovi (s
- * brojem), Moj kalendar i Postavke — na računaru su to dugmad gore u
+ * Donja traka na telefonu i tabletu (components/VerseScreen.tsx): Player (s
+ * brojem), Kalendar, Zbirka i Postavke — na računaru su to dugmad gore u
  * zaglavlju. Staklena traka preko cijele širine, uz dno ekrana: pozadina iza
  * nje zamućena, ravna (bez sjene i tamnjenja), gornja ivica se kratko pretopi.
  */
@@ -52,7 +52,7 @@ export function NavItem({ icon, label, badge, ...button }: { icon: ReactNode; la
   )
 }
 
-/** Znak "Moji stihovi" — srce, kao u zaglavlju sačuvanih. */
+/** Znak "Player" — srce, kao u zaglavlju sačuvanih. */
 export function HeartIcon({ size = 20 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

@@ -321,3 +321,13 @@ export function useStreak(date: string): number {
   for (; kept(d); d = addDays(d, -1)) n++
   return n
 }
+
+/** Zbirka (lib/collection.ts): stihovi koje je uređaj dobio i koliko puta — svaki zavrćen dan. */
+export function useCollected(): Record<string, number> {
+  const raw = useSyncExternalStore(subscribe, snapshot, () => null)
+  return useMemo(() => {
+    const times: Record<string, number> = {}
+    for (const e of Object.values(parse(raw).days)) if (e.seen) times[e.id] = (times[e.id] ?? 0) + 1
+    return times
+  }, [raw])
+}

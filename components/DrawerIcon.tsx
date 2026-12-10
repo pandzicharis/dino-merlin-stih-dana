@@ -50,6 +50,7 @@ export function DrawerHeader({
   onClose,
   minimize = false,
   action,
+  back,
   className = '',
 }: {
   icon: ReactNode
@@ -60,6 +61,8 @@ export function DrawerHeader({
   minimize?: boolean
   /** okruglo dugme lijevo od zatvori (QR kod stiha u ladici s pjesmom) */
   action?: ReactNode
+  /** nazad unutar panela (album u Zbirci) — strelica umjesto znaka */
+  back?: () => void
   className?: string
 }) {
   return (
@@ -67,9 +70,17 @@ export function DrawerHeader({
       <span className="pointer-events-none absolute inset-x-10 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${BRAND.gold}80, transparent)` }} aria-hidden />
       <span className="os-grabber mx-auto mb-3 block h-1 w-10 rounded-full bg-white/15 wide:hidden" aria-hidden />
       <div className="flex items-center gap-3">
-        <Ring size={36} strong>
-          {icon}
-        </Ring>
+        {back ? (
+          <button type="button" onClick={back} aria-label="Nazad" className={ROUND}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+        ) : (
+          <Ring size={36} strong>
+            {icon}
+          </Ring>
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-[10px] font-bold uppercase leading-none tracking-[0.2em]" style={{ color: BRAND.gold }}>
             {eyebrow}

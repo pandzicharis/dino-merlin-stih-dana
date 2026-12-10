@@ -14,13 +14,15 @@ const FACE: CSSProperties = { ['--cw' as string]: '100cqw' }
 /**
  * Stih kao mala karta u sačuvanima (admin → lista → Karte) — isto lice
  * (components/SavedCarousel.tsx `CardFace`), samo za pogled: dodir na kartu
- * otvara uređivanje, bez srca i dugmadi. `day`: datum na karti.
+ * otvara uređivanje, bez srca i dugmadi. `day`: datum na karti (bez njega —
+ * dan kad je stih stigao, kao u sačuvanima; i u Zbirci). `square`: kocka
+ * veličine omota (Zbirka) — isto lice, raspored stane u kvadrat.
  */
-export const VerseCard = memo(function VerseCard({ verse, day }: { verse: Verse; day: string }) {
+export const VerseCard = memo(function VerseCard({ verse, day, square = false }: { verse: Verse; day?: string; square?: boolean }) {
   return (
-    <div className="relative w-full" style={{ aspectRatio: `1 / ${RATIO}`, containerType: 'inline-size' }}>
+    <div className="relative w-full" style={{ aspectRatio: square ? '1 / 1' : `1 / ${RATIO}`, containerType: 'inline-size' }}>
       <div className="pointer-events-none absolute inset-0" style={FACE} aria-hidden>
-        <CardFace verse={verse} cut={CUT} day={day} heart={false} />
+        <CardFace verse={verse} cut={square ? undefined : CUT} square={square} day={day} heart={false} />
       </div>
     </div>
   )

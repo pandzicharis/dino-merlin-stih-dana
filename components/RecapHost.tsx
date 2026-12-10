@@ -51,14 +51,14 @@ export function CalendarIcon({ size = 18 }: { size?: number }) {
 
 /**
  * "Moj mjesec" — dugme u zaglavlju početne, desno od plejera. `nav`: stavka
- * "Moj kalendar" u donjoj traci na telefonu (components/NavBar.tsx).
+ * "Kalendar" u donjoj traci na telefonu (components/NavBar.tsx).
  */
 export function MonthButton({ nav = false }: { nav?: boolean }) {
   const press = () => {
     haptic(8)
     openRecap(shownDay(getActiveDate()))
   }
-  if (nav) return <NavItem icon={<CalendarIcon size={20} />} label="Moj kalendar" onClick={press} aria-label="Moj kalendar" />
+  if (nav) return <NavItem icon={<CalendarIcon size={20} />} label="Kalendar" onClick={press} aria-label="Kalendar" />
   return (
     <button onClick={press} aria-label="Moj mjesec" title="Moj mjesec" className="hdr-btn w-[34px]">
       <CalendarIcon size={16} />

@@ -22,7 +22,7 @@ const SavedPanel = dynamic(load, { ssr: false })
  * brojačem u tonu ikonice (ne crvena "obavijest"). Otvara plejer kao novu
  * stranicu (SavedPanel); kad se vrati na
  * stih, a muzika svira, na dnu početne viri mini plejer. Pojavi se tek kad
- * postoji bar jedan sačuvan stih. `nav`: stavka "Moji stihovi" u donjoj traci
+ * postoji bar jedan sačuvan stih. `nav`: stavka "Player" u donjoj traci
  * na telefonu (components/NavBar.tsx) — uvijek tu, broj u zlatnoj znački.
  */
 export function SavedLink({ nav = false }: { nav?: boolean }) {
@@ -66,18 +66,18 @@ export function SavedLink({ nav = false }: { nav?: boolean }) {
     if (OWN_AUDIO) autoplaySaved()
   }
 
-  // donja traka na telefonu: "Moji stihovi" — srce (dok pjesma svira, trake) i broj
+  // donja traka na telefonu: "Player" — srce (dok pjesma svira, trake) i broj
   if (nav)
     return (
       <>
         <NavItem
           icon={playing ? <EqBars accent="currentColor" on h={16} /> : <HeartIcon />}
-          label="Moji stihovi"
+          label="Player"
           badge={count}
           onPointerEnter={load}
           onTouchStart={load}
           onClick={press}
-          aria-label={`Moji stihovi (${count})`}
+          aria-label={`Player (${count})`}
           data-tip="saved"
           data-live={playing ? '' : undefined}
         />

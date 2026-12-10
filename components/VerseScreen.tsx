@@ -23,6 +23,7 @@ import { NavBar } from './NavBar'
 import { useWide } from '@/lib/client-store'
 import { MagazaLogo } from './MagazaLogo'
 import { StreakLine } from './Streak'
+import { CollectionButton } from './Collection'
 import { OWN_AUDIO } from '@/lib/flags'
 import { TubeSong } from './tube/TubeSong'
 import { useSavedPlayerSelect } from '@/lib/player'
@@ -170,6 +171,7 @@ export function VerseScreen({
                 <>
                   <SavedLink />
                   {month && <MonthButton />}
+                  {month && <CollectionButton />}
                   <SettingsButton />
                 </>
               )}
@@ -270,11 +272,12 @@ export function VerseScreen({
         {/* mjesto za spušten plejer na dnu — gramofon ostane odvojen od njega */}
         {/* mini plejer ode — gramofon se mekano spusti (klizne), ne skoči */}
         {!compact && <div ref={slotRef} aria-hidden className={`peek-slot shrink-0 ${peek ? 'peek-space' : 'h-0'}`} />}
-        {/* telefon: donja traka — Moji stihovi (s brojem), Moj kalendar, Postavke */}
+        {/* telefon: donja traka — Player (s brojem), Kalendar, Zbirka (s brojem), Postavke */}
         {!compact && !wide && (
           <NavBar>
             <SavedLink nav />
             {month && <MonthButton nav />}
+            {month && <CollectionButton nav />}
             <SettingsButton nav />
           </NavBar>
         )}
