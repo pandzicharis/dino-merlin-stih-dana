@@ -16,6 +16,7 @@ import { MOODS } from '@/data/moods'
 import { VerseScreen } from './VerseScreen'
 import { DevDateBar } from './DevDateBar'
 import { RecapHost } from './RecapHost'
+import { StoryHost } from './story/StoryHost'
 import { Onboarding } from './Onboarding'
 import { Tips } from './Tips'
 import { UpdatePrompt } from './UpdatePrompt'
@@ -258,6 +259,7 @@ export function DailyVerse({
       {verse && <DevDateBar date={date} verseId={verse.id} mood={tone} verses={verses} />}
       {/* mjesečni pregled — ponudi se u novom mjesecu, otvara se i iz postavki */}
       {verse && <RecapHost verses={verses} date={date} />}
+      <StoryHost />
     </>
   )
 }

@@ -23,6 +23,7 @@ import { NavBar } from './NavBar'
 import { useWide } from '@/lib/client-store'
 import { MagazaLogo } from './MagazaLogo'
 import { ReadersLine, StreakLine } from './Streak'
+import { Highlights } from './story/Highlights'
 import { CollectionButton } from './Collection'
 import { OWN_AUDIO } from '@/lib/flags'
 import { TubeSong } from './tube/TubeSong'
@@ -178,6 +179,9 @@ export function VerseScreen({
             </motion.div>
           )}
         </header>
+
+        {/* igra dana, godina, sljedeći koncert — krugovi kao priče (samo na početnoj) */}
+        {month && !preview && !compact && <Highlights date={date} />}
 
         {/* datum → stih → nota */}
         <div

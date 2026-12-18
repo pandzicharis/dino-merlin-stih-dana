@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from 'react'
 import { motion } from 'motion/react'
+import { OVERRIDE_ON } from '@/lib/date'
 
 /** Vatrica — čist plamen (oblik kao Lucide "flame"), u bojama vatre. */
 function Flame({ size }: { size: number }) {
@@ -46,17 +47,35 @@ export function StreakLine({ n }: { n: number; accent?: string }) {
  * Danas ga čita N — koliko je uređaja danas otvorilo isti stih (app/api/stats
  * GET). Tiha pilula pored niza dana, tek kad ih je više od jednog.
  */
+/** probni broj čitalaca (dev traka, "čita") — lokalno nema statistike */
+export const DEV_READERS = 'stihdana:dev-citaoci'
+const devReaders = () => {
+  if (!OVERRIDE_ON) return 0
+  try {
+    return Number(localStorage.getItem(DEV_READERS)) || 0
+  } catch {
+    return 0
+  }
+}
+
 export function ReadersLine({ id }: { id: string }) {
   const [n, setN] = useState(0)
   useEffect(() => {
     if (!id) return
     let live = true
+    let real = 0
+    const show = () => live && setN(devReaders() || real)
     fetch(`/api/stats?id=${encodeURIComponent(id)}`)
       .then((r) => r.json())
-      .then((d: { n?: number }) => live && setN(d.n ?? 0))
-      .catch(() => {})
+      .then((d: { n?: number }) => {
+        real = d.n ?? 0
+        show()
+      })
+      .catch(show)
+    window.addEventListener(DEV_READERS, show)
     return () => {
       live = false
+      window.removeEventListener(DEV_READERS, show)
     }
   }, [id])
   if (n < 2) return null
