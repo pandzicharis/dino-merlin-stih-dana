@@ -762,20 +762,18 @@ function Library({
     if (pg !== p) setPage(pg)
     requestAnimationFrame(() => listRef.current?.querySelector(`[data-row="${list[n].id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   }
-  // tabovi albuma: najnoviji prvi, s brojem pjesama (ne stihova)
+  // tabovi albuma: najnoviji prvi, s brojem stihova
   const scope = data.verses.filter((v) => v.active)
-  const songsIn = (id: string) => new Set(scope.filter((v) => albumId(v) === id).map((v) => audioSlug(v.song))).size
+  const versesIn = (id: string) => scope.filter((v) => albumId(v) === id).length
   const albumTabs = [
-    ...[...ALBUMS].reverse().map((a) => ({ id: a.id, title: a.title, songs: songsIn(a.id) })),
-    { id: '', title: 'Ostalo', songs: songsIn('') },
-  ].filter((t) => t.songs > 0)
+    ...[...ALBUMS].reverse().map((a) => ({ id: a.id, title: a.title, count: versesIn(a.id) })),
+    { id: '', title: 'Ostalo', count: versesIn('') },
+  ].filter((t) => t.count > 0)
   // traka tabova albuma: točkić i miš je listaju vodoravno
   const tabsRef = useRef<HTMLDivElement>(null)
   const tabsFade = useStripScroll(tabsRef)
   // datum na kartama (kao na karti u sačuvanima) — današnji
   const today = verseDayInTz()
-  // "Svi": broj pjesama
-  const allSongs = new Set(scope.map((v) => audioSlug(v.song))).size
   return (
     // `wide:` je isti uslov kao useWide (u pikselima) — `lg:` je u rem, pa bi uz
     // veći font preglednika telefon pao ispod liste
@@ -827,7 +825,7 @@ function Library({
         data-album-tabs
       >
         <div className="flex w-max gap-1.5">
-          {[{ id: null, title: 'Svi', songs: allSongs }, ...albumTabs].map((t) => {
+          {[{ id: null, title: 'Svi', count: scope.length }, ...albumTabs].map((t) => {
             const on = album === t.id
             return (
               <button
@@ -852,7 +850,7 @@ function Library({
                   className="tabular flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold"
                   style={on ? { background: BRAND.gold, color: '#14100A' } : { background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.6)' }}
                 >
-                  {t.songs}
+                  {t.count}
                 </span>
               </button>
             )
