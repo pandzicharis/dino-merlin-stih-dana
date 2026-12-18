@@ -19,9 +19,9 @@ import { SheetBackdrop, SheetLayer, SheetSlide, useSheetDrag, useSheetOpen } fro
 import { QrScanner, giftFromQr } from './QrScanner'
 import { openGift } from './GiftArrival'
 import { lockScroll } from '@/lib/scroll-lock'
+import NextLink from 'next/link'
 import { getActiveDate, shownDay } from '@/lib/date'
 import { openRecap, recapYear } from './RecapHost'
-import { openStory, type StoryKind } from './story/StoryHost'
 
 /** Verzija iz `public/sw.js` (`stihdana-v1.0`) — 1.0, 1.1… raste s izdanjima. */
 const versionOf = (name: string) => /^stihdana-v(\d+\.\d+)$/.exec(name)?.[1]
@@ -138,13 +138,13 @@ export default function SettingsPanel({ open, onClose }: { open: boolean; onClos
                       label={`Moja ${year}`}
                     />
                   )}
-                  <Go kind="igra" onGo={onClose} tile={<Quote />} title="Pogodi pjesmu" sub="Nova pitanja svaki dan" />
+                  <Go href="/pogodi" onGo={onClose} tile={<Quote />} title="Pogodi pjesmu" sub="Iz koje je pjesme stih?" />
                 </Section>
 
                 <Section title="Dino Merlin">
                   <Link href="https://magaza.com.ba" tile={<MagazaLogo height={8} color="#FFFFFF" />} title="Magaza" sub="magaza.com.ba" />
                   <Go
-                    kind="koncerti"
+                    href="/koncerti"
                     onGo={onClose}
                     tile={
                       // eslint-disable-next-line @next/next/no-img-element
@@ -245,22 +245,21 @@ function Row({
   )
 }
 
-/** priča (igra, koncerti) — postavke se zatvore, pa se otvori preko početne */
-function Go({ kind, tile, title, sub, onGo }: { kind: StoryKind; tile: ReactNode; title: string; sub: string; onGo: () => void }) {
+/** stranica u aplikaciji (igra, koncerti) — postavke se zatvore */
+function Go({ href, tile, title, sub, onGo }: { href: string; tile: ReactNode; title: string; sub: string; onGo: () => void }) {
   return (
-    <button
-      type="button"
+    <NextLink
+      href={href}
       onClick={() => {
         haptic(5)
         onGo()
-        setTimeout(() => openStory(kind), 320)
       }}
-      className={`${ROW} w-full text-left`}
+      className={ROW}
     >
       <Tile>{tile}</Tile>
       <Text title={title} sub={sub} />
       <Chevron />
-    </button>
+    </NextLink>
   )
 }
 

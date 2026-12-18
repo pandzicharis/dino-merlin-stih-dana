@@ -11,8 +11,6 @@ import { saveAllFavorites, seedMonth } from '@/lib/storage'
 import { loadVerses } from '@/lib/verses-client'
 import { Icon, TOAST_BAD, TOAST_OK, dismissToast, toast, type Toast } from './Toast'
 import { openRecap } from './RecapHost'
-import { DEV_READERS } from './Streak'
-import { openStory } from './story/StoryHost'
 
 /** Mjesec za "20+ sačuvanih": prvih 7 dana prošli (tekući još nema dovoljno dana), poslije tekući. */
 function recapDate(today: string): string {
@@ -259,35 +257,6 @@ export function DevDateBar({
       {/* mjesečni pregled — tekući mjesec */}
       <button onClick={() => openRecap(date)} className="px-1.5 text-white/50 hover:text-white">
         mjesec
-      </button>
-      {/* "Danas ga čita N": probni broj (lokalno nema statistike) — klik mijenja, treći gasi */}
-      <button
-        onClick={() => {
-          const steps = [0, 37, 1284]
-          const now = Number(localStorage.getItem(DEV_READERS)) || 0
-          const next = steps[(steps.indexOf(now) + 1) % steps.length]
-          if (next) localStorage.setItem(DEV_READERS, String(next))
-          else localStorage.removeItem(DEV_READERS)
-          window.dispatchEvent(new Event(DEV_READERS))
-        }}
-        className="px-1.5 text-white/50 hover:text-white"
-      >
-        čita
-      </button>
-      {/* igra: današnji krug iznova (i probnih 6 dana prije, za niz u sažetku) */}
-      <button
-        onClick={() => {
-          const all = JSON.parse(localStorage.getItem('stihdana:pogodi') ?? '{}')
-          delete all[date]
-          for (let i = 1; i <= 6; i++)
-            all[addDays(date, -i)] ??= Array.from({ length: 10 }, (_, k) => ({ t: 'Proba', a: 'hotel-nacional', ok: (k * 7 + i) % 3 !== 0 }))
-          localStorage.setItem('stihdana:pogodi', JSON.stringify(all))
-          window.dispatchEvent(new Event('stihdana:krugovi'))
-          openStory('igra')
-        }}
-        className="px-1.5 text-white/50 hover:text-white"
-      >
-        igra
       </button>
       {(['ios', 'android'] as const).map((o) => (
         <button
