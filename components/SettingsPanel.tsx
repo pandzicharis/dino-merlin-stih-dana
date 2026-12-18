@@ -19,6 +19,9 @@ import { SheetBackdrop, SheetLayer, SheetSlide, useSheetDrag, useSheetOpen } fro
 import { QrScanner, giftFromQr } from './QrScanner'
 import { openGift } from './GiftArrival'
 import { lockScroll } from '@/lib/scroll-lock'
+import NextLink from 'next/link'
+import { getActiveDate, shownDay } from '@/lib/date'
+import { openRecap, recapYear } from './RecapHost'
 
 /** Verzija iz `public/sw.js` (`stihdana-v1.0`) — 1.0, 1.1… raste s izdanjima. */
 const versionOf = (name: string) => /^stihdana-v(\d+\.\d+)$/.exec(name)?.[1]
@@ -36,6 +39,8 @@ const NOTIFY_SUB: Record<NotifyState, string> = {
 export default function SettingsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const notify = useNotify()
   const [version, setVersion] = useState('')
+  // "Moja 2026" — od decembra do kraja januara
+  const year = open && typeof window !== 'undefined' ? recapYear(shownDay(getActiveDate())) : null
 
   useSheetOpen(open)
   const sheetDrag = useSheetDrag(onClose, open)
@@ -118,16 +123,35 @@ export default function SettingsPanel({ open, onClose }: { open: boolean; onClos
                   <ScanGift onDone={onClose} />
                 </Section>
 
+                <Section title="Stihovi">
+                  {year && (
+                    <Row
+                      tile={<Sparkle />}
+                      title={`Moja ${year}`}
+                      sub="Godina u stihovima"
+                      onClick={() => {
+                        haptic(6)
+                        onClose()
+                        setTimeout(() => openRecap(year), 320)
+                      }}
+                      right={<Chevron />}
+                      label={`Moja ${year}`}
+                    />
+                  )}
+                  <Go href="/pogodi" onGo={onClose} tile={<Quote />} title="Pogodi pjesmu" sub="Iz koje je pjesme stih?" />
+                </Section>
+
                 <Section title="Dino Merlin">
                   <Link href="https://magaza.com.ba" tile={<MagazaLogo height={8} color="#FFFFFF" />} title="Magaza" sub="magaza.com.ba" />
-                  <Link
-                    href="https://dinomerlin.com/live"
+                  <Go
+                    href="/koncerti"
+                    onGo={onClose}
                     tile={
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src="/brand/signature.webp?v=2" alt="" className="h-6 w-auto opacity-90" draggable={false} />
                     }
-                    title="Koncerti uživo"
-                    sub="dinomerlin.com/live"
+                    title="Koncerti"
+                    sub="Datumi i ulaznice"
                   />
                   {/* mreže — bile su ispod gramofona na početnoj */}
                   {ARTIST_LINKS.filter((l) => l.label !== 'dinomerlin.com').map((l) => (
@@ -218,6 +242,40 @@ function Row({
       <Text title={title} sub={sub} />
       {right}
     </button>
+  )
+}
+
+/** stranica u aplikaciji (igra, koncerti) — postavke se zatvore */
+function Go({ href, tile, title, sub, onGo }: { href: string; tile: ReactNode; title: string; sub: string; onGo: () => void }) {
+  return (
+    <NextLink
+      href={href}
+      onClick={() => {
+        haptic(5)
+        onGo()
+      }}
+      className={ROW}
+    >
+      <Tile>{tile}</Tile>
+      <Text title={title} sub={sub} />
+      <Chevron />
+    </NextLink>
+  )
+}
+
+function Quote() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill={BRAND.gold} aria-hidden>
+      <path d="M4 17.5c0-4.2 1.9-7.6 5.6-10l1 1.4C8.4 10.6 7.5 12.3 7.4 14H10v5H4v-1.5Zm10 0c0-4.2 1.9-7.6 5.6-10l1 1.4c-2.2 1.7-3.1 3.4-3.2 5.1H20v5h-6v-1.5Z" />
+    </svg>
+  )
+}
+
+function Sparkle() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill={BRAND.gold} aria-hidden>
+      <path d="M12 2.5c.5 4.6 2.9 7 7.5 7.5-4.6.5-7 2.9-7.5 7.5-.5-4.6-2.9-7-7.5-7.5 4.6-.5 7-2.9 7.5-7.5Zm6.5 12c.25 2.1 1.4 3.25 3.5 3.5-2.1.25-3.25 1.4-3.5 3.5-.25-2.1-1.4-3.25-3.5-3.5 2.1-.25 3.25-1.4 3.5-3.5Z" />
+    </svg>
   )
 }
 

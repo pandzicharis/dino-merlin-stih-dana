@@ -6,7 +6,7 @@ import type { Verse } from '@/data/verses'
 import { albumOf, cardArtOf, softOf, thumbOf, type Album } from '@/data/albums'
 import { audioFile } from '@/lib/audio-name'
 import { BRAND, MAGAZA_BESIDE, MAGAZA_DROP } from '@/lib/brand'
-import { formatDateBs, getActiveDate, monthBs, shownDay } from '@/lib/date'
+import { addDays, formatDateBs, getActiveDate, monthBs, shownDay } from '@/lib/date'
 import { haptic } from '@/lib/haptic'
 import { favoriteDate, getFavorites, monthCount, openedIn } from '@/lib/storage'
 import { albumLine } from '@/lib/text'
@@ -18,7 +18,8 @@ import { EqBars } from './EqBars'
 import { Icon, TOAST_BAD, TOAST_OK, toast } from './Toast'
 
 /*
- * Mjesečni pregled — "Moj oktobar", kao priča. Isti okvir na svakoj kartici:
+ * Mjesečni pregled — "Moj oktobar", kao priča (i godišnji — "Moja 2026", kad je
+ * `date` samo godina: isto, a kalendar je cijela godina i niz dana zaredom). Isti okvir na svakoj kartici:
  * gore traka napretka i "Moj oktobar" (slovima stiha s početnog ekrana),
  * dolje ikonice kartica (dodir skoči na nju) i logotipi (potpis | Magaza);
  * u sredini zlatni natpis i sadržaj. Kartica bez podataka se ne prikazuje:
@@ -79,9 +80,24 @@ function readDraw(): Record<string, { id?: string }> {
 /** sličica omota stiha (240 px) — bez albuma znak aplikacije */
 const thumb = (v?: Verse) => thumbOf(albumOf(v?.album)?.cover) ?? ICON
 
+/** najduži niz dana zaredom među izvučenim danima (sortirani) */
+function longestRun(days: string[]): number {
+  let best = 0
+  let run = 0
+  let prev = ''
+  for (const d of days) {
+    run = prev && addDays(prev, 1) === d ? run + 1 : 1
+    best = Math.max(best, run)
+    prev = d
+  }
+  return best
+}
+
 function monthData(verses: Verse[], date: string) {
-  const ym = date.slice(0, 7)
-  const [y, m] = ym.split('-').map(Number)
+  // "2026" — cijela godina; "2026-10-…" — mjesec
+  const yearly = date.length === 4
+  const ym = yearly ? date : date.slice(0, 7)
+  const [y, m] = (yearly ? `${date}-01` : ym).split('-').map(Number)
   const byId = new Map(verses.map((v) => [v.id, v]))
   const draw = readDraw()
   const days = Object.keys(draw)
@@ -115,8 +131,14 @@ function monthData(verses: Verse[], date: string) {
   const covers = [...new Set([...ranked, ...seen].map((a) => a.cover))].slice(0, 3)
   return {
     ym,
-    month: monthBs(date),
-    year: date.slice(0, 4),
+    yearly,
+    /** "Moj oktobar" / "Moja 2026" */
+    pron: yearly ? 'Moja' : 'Moj',
+    month: yearly ? date : monthBs(date),
+    /** red ispod naslova: godina, a na godišnjem "Godina u stihovima" */
+    year: yearly ? 'Godina u stihovima' : date.slice(0, 4),
+    /** najduži niz dana zaredom (godišnji pregled) */
+    run: longestRun(days),
     today: shownDay(getActiveDate()),
     /** dana u mjesecu i koliko praznih polja prije prvog (ponedjeljak prvi) */
     count: new Date(Date.UTC(y, m, 0)).getUTCDate(),
@@ -243,7 +265,7 @@ async function drawImage(d: Data): Promise<Blob | null> {
   const [sig, mag] = await Promise.all([
     loadImage('/brand/signature.webp?v=2'),
     magazaWhite(),
-    ...[`400 100px ${fSerif}`, `500 30px ${fSans}`, `italic 700 100px ${fTitle}`].map((f) => document.fonts?.load(f, 'Moj oktobar').catch(() => null)),
+    ...[`400 100px ${fSerif}`, `500 30px ${fSans}`, `italic 700 100px ${fTitle}`].map((f) => document.fonts?.load(f, `${d.pron} ${d.month}`).catch(() => null)),
   ])
   const spaced = (n: number) => {
     if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${n}px`
@@ -272,13 +294,13 @@ async function drawImage(d: Data): Promise<Blob | null> {
   const tf = `italic 700 ${px(44)}px ${fTitle}, ${fSerif}`
   ctx.font = tf
   spaced(0)
-  const w1 = ctx.measureText('Moj').width
+  const w1 = ctx.measureText(d.pron).width
   const w2 = ctx.measureText(d.month).width
   const tg = px(10)
   const tx0 = (W - (w1 + tg + w2)) / 2
-  text('Moj', tx0, px(top + 42), tf, '#ffffff', 'left')
+  text(d.pron, tx0, px(top + 42), tf, '#ffffff', 'left')
   text(d.month, tx0 + w1 + tg, px(top + 42), tf, '#D9C08F', 'left')
-  text(d.year, W / 2, px(top + 70), `400 ${px(10)}px ${fSans}`, 'rgba(255,255,255,0.5)', 'center', px(5))
+  text(d.yearly ? d.year.toLocaleUpperCase('bs') : d.year, W / 2, px(top + 70), `400 ${px(10)}px ${fSans}`, 'rgba(255,255,255,0.5)', 'center', px(5))
 
   // dolje: potpis | Magaza, kao u okviru kartice
   const sh = px(26)
@@ -461,15 +483,15 @@ const rise = (i: number) => ({
  */
 const TITLE_FONT = { fontFamily: 'var(--font-playfair), var(--font-serif), serif', fontStyle: 'italic' as const, fontWeight: 700 }
 
-function MonthTitle({ month, size }: { month: string; size: number }) {
+function MonthTitle({ month, size, pron = 'Moj' }: { month: string; size: number; pron?: string }) {
   // font se učitava tek kad zatreba — odmah, da naslov od prvog kadra ima pravo pismo
   useEffect(() => {
     const family = getComputedStyle(document.documentElement).getPropertyValue('--font-playfair').trim()
-    if (family) void document.fonts.load(`italic 700 40px ${family}`, `Moj ${month}`).catch(() => {})
-  }, [month])
+    if (family) void document.fonts.load(`italic 700 40px ${family}`, `${pron} ${month}`).catch(() => {})
+  }, [month, pron])
   return (
     <p className="flex items-baseline justify-center leading-none" style={{ ...TITLE_FONT, fontSize: size, gap: '0.24em', letterSpacing: '-0.01em' }}>
-      <span className="text-white">Moj</span>
+      <span className="text-white">{pron}</span>
       <span style={{ color: '#D9C08F' }}>{month}</span>
     </p>
   )
@@ -660,6 +682,7 @@ function SongRow({ v, n, i }: { v: Verse; n: number; i: number }) {
 /* ── ikonice kartica ─────────────────────────────────────────── */
 
 const ICONS = {
+  flame: <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z" />,
   days: (
     <>
       <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
@@ -748,6 +771,75 @@ function Calendar({ d }: { d: Data }) {
   )
 }
 
+const MJ = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Avg', 'Sep', 'Okt', 'Nov', 'Dec']
+
+/** Zlatni plamen — kao vatrica niza dana na početnoj (components/Streak.tsx). */
+function Flame({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden style={{ filter: `drop-shadow(0 0 18px ${GOLD}88)` }}>
+      <defs>
+        <linearGradient id="recap-flame" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffe7a8" />
+          <stop offset="0.55" stopColor="#f59e0b" />
+          <stop offset="1" stopColor="#c2410c" />
+        </linearGradient>
+      </defs>
+      <path fill="url(#recap-flame)" d={'M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z'} />
+    </svg>
+  )
+}
+
+/**
+ * Godina na jednom ekranu — 12 malih mjeseci (3 × 4), svaki dan tačkica:
+ * zlatna kad je stih izvučen, danas s obrubom. Samo za gledanje.
+ */
+function YearGrid({ d }: { d: Data }) {
+  const y = Number(d.ym)
+  return (
+    <div className="grid grid-cols-4 gap-x-3 gap-y-3">
+      {MJ.map((name, m) => {
+        const count = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+        const lead = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7
+        const ym = `${d.ym}-${String(m + 1).padStart(2, '0')}`
+        const n = d.days.filter((x) => x.startsWith(ym)).length
+        return (
+          <motion.div
+            key={name}
+            initial={{ opacity: 0, transform: 'translateY(8px)' }}
+            animate={{ opacity: 1, transform: 'translateY(0px)' }}
+            transition={{ duration: 0.45, delay: 0.4 + m * 0.05, ease }}
+          >
+            <p className="mb-1.5 flex items-baseline justify-between text-[9px] font-medium uppercase tracking-[0.14em]">
+              <span style={{ color: n ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.3)' }}>{name}</span>
+              {n > 0 && <span className="tabular" style={{ color: GOLD }}>{n}</span>}
+            </p>
+            <div className="grid grid-cols-7 gap-[2px]">
+              {Array.from({ length: lead }, (_, i) => (
+                <span key={`e${i}`} />
+              ))}
+              {Array.from({ length: count }, (_, i) => {
+                const iso = `${ym}-${String(i + 1).padStart(2, '0')}`
+                const on = iso in d.byDay
+                const isToday = iso === d.today
+                return (
+                  <span
+                    key={iso}
+                    className="block aspect-square rounded-[2px]"
+                    style={{
+                      background: on ? GOLD : iso > d.today ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.09)',
+                      boxShadow: isToday ? `0 0 0 1px #fff, 0 0 6px ${GOLD}` : on ? `0 0 5px ${GOLD}55` : undefined,
+                    }}
+                  />
+                )
+              })}
+            </div>
+          </motion.div>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function MonthRecap({ verses, date, onClose }: { verses: Verse[]; date: string; onClose: () => void }) {
   const d = useMemo(() => monthData(verses, date), [verses, date])
   // u prezentaciji kartice idu brže, a okvir je malo niže (ispod statusne trake telefona)
@@ -816,7 +908,7 @@ export default function MonthRecap({ verses, date, onClose }: { verses: Verse[];
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `moj-${d.month}-${d.year}.png`
+      a.download = d.yearly ? `moja-${d.month}.png` : `moj-${d.month}-${d.year}.png`
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       toast({ id: 'recap', title: 'Slika je preuzeta', color: TOAST_OK, icon: <Icon.download /> })
@@ -857,7 +949,7 @@ export default function MonthRecap({ verses, date, onClose }: { verses: Verse[];
           </div>
           <Label>Stih dana</Label>
           <motion.div {...rise(2)} className="mt-5">
-            <MonthTitle month={d.month} size={46} />
+            <MonthTitle month={d.month} pron={d.pron} size={46} />
           </motion.div>
           <motion.p {...rise(3)} className="tabular mt-5 text-[11px] tracking-[0.5em] text-white/55">
             {d.year}
@@ -878,8 +970,26 @@ export default function MonthRecap({ verses, date, onClose }: { verses: Verse[];
             <span className="text-[11px] uppercase tracking-[0.24em] text-white/60">{pl(d.drawn, 'stih izvučen', 'stiha izvučena', 'stihova izvučeno')}</span>
           </motion.p>
           <div className="mt-7 w-full">
-            <Calendar d={d} />
+            {d.yearly ? <YearGrid d={d} /> : <Calendar d={d} />}
           </div>
+        </>
+      ),
+    },
+    // godišnji: najduži niz dana zaredom
+    {
+      key: 'run',
+      show: d.yearly && d.run >= 2,
+      bg: glow('30'),
+      body: (
+        <>
+          <Label>Najduži niz</Label>
+          <motion.div {...rise(1)} className="mt-10 flex flex-col items-center">
+            <Flame size={64} />
+            <p className="mt-6 flex items-center justify-center gap-3">
+              <Odometer n={d.run} size={64} />
+            </p>
+            <span className="mt-4 text-[11px] uppercase tracking-[0.24em] text-white/60">{pl(d.run, 'dan zaredom', 'dana zaredom', 'dana zaredom')}</span>
+          </motion.div>
         </>
       ),
     },
@@ -951,7 +1061,7 @@ export default function MonthRecap({ verses, date, onClose }: { verses: Verse[];
             <Records covers={[ICON]} />
           </div>
           <motion.p {...rise(5)} className="mt-9 max-w-[17rem] text-center text-[13px] leading-relaxed text-white/60">
-            Stihovi koje izvučeš, sačuvaš i poslušaš pojavit će se ovdje — kao priča na kraju mjeseca.
+            Stihovi koje izvučeš, sačuvaš i poslušaš pojavit će se ovdje — kao priča na kraju {d.yearly ? 'godine' : 'mjeseca'}.
           </motion.p>
         </>
       ),
@@ -1046,7 +1156,7 @@ export default function MonthRecap({ verses, date, onClose }: { verses: Verse[];
   const slides = all.filter((x) => (few ? x.key === 'start' : x.show !== false))
 
   // ikonice kartica dolje — po jedna za svaku karticu koja se prikazuje
-  const NAV_ICON: Record<string, ReactNode> = { intro: ICONS.star, days: ICONS.days, saved: ICONS.saved, song: ICONS.plays, album: ICONS.albums, summary: ICONS.grid }
+  const NAV_ICON: Record<string, ReactNode> = { intro: ICONS.star, days: ICONS.days, run: ICONS.flame, saved: ICONS.saved, song: ICONS.plays, album: ICONS.albums, summary: ICONS.grid }
   const nav = slides.filter((x) => NAV_ICON[x.key]).map((x) => ({ key: x.key, icon: NAV_ICON[x.key] }))
   // veći logotipi dolje: početna kartica i prazan mjesec ("Tek je početak")
   const big = slides[k].key === 'intro' || slides[k].key === 'start'
@@ -1101,7 +1211,7 @@ export default function MonthRecap({ verses, date, onClose }: { verses: Verse[];
     <motion.div
       role="dialog"
       aria-modal
-      aria-label={`Moj ${d.month}`}
+      aria-label={`${d.pron} ${d.month}`}
       className="absolute inset-0 touch-none select-none overflow-hidden bg-black"
       // prst: pregled ga prati (pomak i veličina — samo transform); uglovi se zaoble
       // odjednom (jedno iscrtavanje), ne kroz tranziciju koja bi crtala u svakom kadru
@@ -1205,7 +1315,7 @@ export default function MonthRecap({ verses, date, onClose }: { verses: Verse[];
         </div>
         {/* "Moj oktobar" — elegantnim slovima; na početnoj kartici je veliki u sredini */}
         <div className="mt-9 text-center transition-opacity duration-500" style={{ opacity: slides[k].key === 'intro' ? 0 : 1 }}>
-          <MonthTitle month={d.month} size={34} />
+          <MonthTitle month={d.month} pron={d.pron} size={34} />
           <p className="tabular mt-3 text-[10px] tracking-[0.5em] text-white/50">{d.year}</p>
         </div>
       </div>

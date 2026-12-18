@@ -13,6 +13,21 @@ const VISITS = ['install', 'app', 'web'] as const
  * → uređaji (`bump_app_stat`). Bez ličnih podataka.
  * Samo postojeći stihovi i samo s ovog sajta; bez baze (lokalno) ne radi ništa.
  */
+/**
+ * Koliko uređaja danas čita stih (`?id=`) — za pilulu "Danas ga čita" na
+ * početnoj. CDN drži odgovor dvije minute, pa baza dobije par upita, ne
+ * po jedan za svakog čitaoca.
+ */
+export async function GET(req: Request) {
+  const id = new URL(req.url).searchParams.get('id')?.slice(0, 120)
+  const cache = { 'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=600' }
+  const db = supabase()
+  if (!id || !db) return Response.json({ n: 0 }, { headers: cache })
+  const day = new Date().toISOString().slice(0, 10)
+  const { data } = await db.from('verse_stats').select('opens').eq('verse_id', id).eq('day', day).maybeSingle()
+  return Response.json({ n: data?.opens ?? 0 }, { headers: cache })
+}
+
 export async function POST(req: Request) {
   const origin = req.headers.get('origin')
   if (origin && new URL(origin).host !== new URL(req.url).host) return new Response(null, { status: 403 })

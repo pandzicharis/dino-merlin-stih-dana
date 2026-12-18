@@ -1,6 +1,6 @@
 'use client'
 
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { motion } from 'motion/react'
 
 /** Vatrica — čist plamen (oblik kao Lucide "flame"), u bojama vatre. */
@@ -38,6 +38,40 @@ export function StreakLine({ n }: { n: number; accent?: string }) {
     >
       <Flame size={12} />
       {n}. stih dana
+    </motion.p>
+  )
+}
+
+/**
+ * Danas ga čita N — koliko je uređaja danas otvorilo isti stih (app/api/stats
+ * GET). Tiha pilula pored niza dana, tek kad ih je više od jednog.
+ */
+export function ReadersLine({ id }: { id: string }) {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (!id) return
+    let live = true
+    fetch(`/api/stats?id=${encodeURIComponent(id)}`)
+      .then((r) => r.json())
+      .then((d: { n?: number }) => live && setN(d.n ?? 0))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [id])
+  if (n < 2) return null
+  return (
+    <motion.p
+      className="tabular flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 py-1 pl-2 pr-2.5 text-[9.5px] font-medium uppercase tracking-[0.24em] text-white/80 backdrop-blur-sm"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.9, ease: 'easeOut' }}
+    >
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+      Danas ga čita {n}
     </motion.p>
   )
 }

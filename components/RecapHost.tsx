@@ -15,6 +15,8 @@ import { dismissToast, toast } from './Toast'
  *   · sam se ponudi jednom, prvih 7 dana novog mjeseca (poruka "Pogledaj"),
  *     kad stih sleti — pregled prošlog mjeseca
  *   · dugmetom "Moj mjesec" u zaglavlju početne — uvijek tekući mjesec
+ * Godišnji pregled ("Moja 2026") — isti pregled za cijelu godinu: sam se
+ * ponudi jednom od 15. decembra do 10. januara, i u postavkama (decembar, januar).
  * Kod pregleda se učita tek kad se otvori.
  */
 
@@ -24,12 +26,24 @@ const EVENT = 'stihdana:pregled'
 /** mjesec čiji je pregled već ponuđen ("2026-10") */
 const OFFERED = 'stihdana:pregled-ponuden'
 
-/** Otvori pregled mjeseca u kojem je `date`. */
+/** godina čiji je pregled već ponuđen ("2026") */
+const OFFERED_YEAR = 'stihdana:pregled-godine'
+
+/** Godina za koju je sad vrijeme godišnjeg pregleda: decembar → ova, januar → prošla. */
+export function recapYear(date: string, from = 1, to = 31): string | null {
+  const m = Number(date.slice(5, 7))
+  const d = Number(date.slice(8, 10))
+  if (m === 12 && d >= from) return date.slice(0, 4)
+  if (m === 1 && d <= to) return String(Number(date.slice(0, 4)) - 1)
+  return null
+}
+
+/** Otvori pregled mjeseca u kojem je `date` — ili cijele godine, kad je `date` samo godina ("2026"). */
 export function openRecap(date: string) {
   window.dispatchEvent(new CustomEvent(EVENT, { detail: date }))
 }
 
-/** Je li u mjesecu `ym` bio bar jedan stih na ovom telefonu. */
+/** Je li u mjesecu `ym` (ili godini) bio bar jedan stih na ovom telefonu. */
 function hadDays(ym: string): boolean {
   try {
     const days = JSON.parse(localStorage.getItem('stihdana:draw') ?? '{}')?.days ?? {}
@@ -74,36 +88,52 @@ export function RecapHost({ verses, date }: { verses: Verse[]; date: string }) {
     return () => window.removeEventListener(EVENT, on)
   }, [])
 
-  // novi mjesec — jednom ponudi pregled prošlog, kad stih sleti i ništa nije otvoreno
+  // kraj godine (15. 12. – 10. 1.) — jednom ponudi "Moja 2026"; inače novi mjesec —
+  // jednom ponudi pregled prošlog. Kad stih sleti i ništa nije otvoreno, jedno od dvoje.
   useEffect(() => {
-    if (Number(date.slice(8, 10)) > 7) return
-    const prev = addDays(`${date.slice(0, 7)}-01`, -1)
-    const ym = prev.slice(0, 7)
+    const y = recapYear(date, 15, 10)
+    let key = OFFERED
+    let value: string
+    let title: string
+    let sub: string
+    let open: string
     try {
-      if (localStorage.getItem(OFFERED) === ym) return
+      if (y && localStorage.getItem(OFFERED_YEAR) !== y && hadDays(y)) {
+        key = OFFERED_YEAR
+        value = open = y
+        title = `Tvoja ${y}`
+        sub = 'Godina u stihovima'
+      } else {
+        if (Number(date.slice(8, 10)) > 7) return
+        const prev = addDays(`${date.slice(0, 7)}-01`, -1)
+        value = prev.slice(0, 7)
+        if (localStorage.getItem(OFFERED) === value || !hadDays(value)) return
+        open = prev
+        title = `Tvoj ${monthBs(prev)}`
+        sub = 'Mjesec u brojevima'
+      }
     } catch {
       return
     }
-    if (!hadDays(ym)) return
     return whenCalm(
       () => {
         try {
-          localStorage.setItem(OFFERED, ym)
+          localStorage.setItem(key, value)
         } catch {
           /* ignore */
         }
         toast(
           {
             id: 'recap',
-            title: `Tvoj ${monthBs(prev)}`,
-            sub: 'Mjesec u brojevima',
+            title,
+            sub,
             color: BRAND.gold,
             icon: <CalendarIcon />,
             action: {
               label: 'Pogledaj',
               onClick: () => {
                 dismissToast('recap')
-                openRecap(prev)
+                openRecap(open)
               },
             },
           },
