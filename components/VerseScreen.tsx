@@ -22,7 +22,7 @@ import { MonthButton } from './RecapHost'
 import { NavBar } from './NavBar'
 import { useWide } from '@/lib/client-store'
 import { MagazaLogo } from './MagazaLogo'
-import { ReadersLine, StreakLine } from './Streak'
+import { StreakLine } from './Streak'
 import { CollectionButton } from './Collection'
 import { OWN_AUDIO } from '@/lib/flags'
 import { TubeSong } from './tube/TubeSong'
@@ -194,13 +194,7 @@ export function VerseScreen({
             // niz dana iznad datuma, tiho — tek od drugog dana; više zraka do
             // stiha (i ispod njega), da stih dođe do izražaja
             <div className="flex flex-col items-center gap-3">
-              {/* niz dana i koliko ga danas čita (samo na početnoj) */}
-              {(streak > 1 || month) && (
-                <div className="flex flex-wrap items-center justify-center gap-2 empty:hidden">
-                  {streak > 1 && <StreakLine n={streak} accent={m.accent} />}
-                  {month && !preview && <ReadersLine id={verse.id} />}
-                </div>
-              )}
+              {streak > 1 && <StreakLine n={streak} accent={m.accent} />}
               <motion.p
                 data-tip="mine"
                 className="tabular whitespace-nowrap text-[12px] font-bold uppercase tracking-[0.2em]"

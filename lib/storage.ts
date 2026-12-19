@@ -127,18 +127,9 @@ export function openedIn(ym: string): Record<string, Opened> {
   return Object.fromEntries(Object.entries(read<Record<string, Opened>>(OPENED, {})).filter(([d]) => d.startsWith(ym)))
 }
 
-/** Brojevi mjeseca `ym` ("2026-10") — ili cijele godine ("2026"): zbir njenih mjeseci. */
+/** Brojevi mjeseca `ym` ("2026-10"). */
 export function monthCount(ym: string): MonthCount {
-  const all = read<Record<string, MonthCount>>(MONTH, {})
-  if (ym.length !== 4) return all[ym] ?? {}
-  const sum: MonthCount = {}
-  for (const [k, m] of Object.entries(all)) {
-    if (!k.startsWith(ym)) continue
-    sum.plays = (sum.plays ?? 0) + (m.plays ?? 0)
-    sum.shared = (sum.shared ?? 0) + (m.shared ?? 0)
-    for (const [song, n] of Object.entries(m.songs ?? {})) sum.songs = { ...sum.songs, [song]: (sum.songs?.[song] ?? 0) + n }
-  }
-  return sum
+  return read<Record<string, MonthCount>>(MONTH, {})[ym] ?? {}
 }
 
 /* ── favoriti: lista id-eva, bez logina ──────────────────────── */
